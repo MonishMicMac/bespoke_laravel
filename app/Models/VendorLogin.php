@@ -1,4 +1,5 @@
 <?php
+
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -23,11 +24,16 @@ class VendorLogin extends Model
         'approval_status',
         'is_customization',
         'c_date',
+        'type',
         'password',
         'genders',
         'in_designer',
         'description',
         'action',
+        'otp',
+        'img_path',
+        'title',
+        'rating',
+        'decline_remarks'
     ];
 }
-

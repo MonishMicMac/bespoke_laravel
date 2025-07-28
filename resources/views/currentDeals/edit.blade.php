@@ -1,0 +1,303 @@
+@include('layout.header')
+
+<div class="container">
+
+    <h1 style="margin-top: 10px; font-size: 24px;">Edit Top Current Deals</h1>
+
+    <nav aria-label="breadcrumb" style="margin-bottom: 15px;">
+        <ul style="list-style: none; display: flex; gap: 8px; padding: 0; margin: 0;">
+            <li style="display: inline;"><a href="#">Master</a></li>
+            <li style="display: inline;">&gt;</li>
+            <li style="display: inline;"><a href="#">Top Current Deals</a></li>
+        </ul>
+    </nav>
+
+    <!-- Display validation errors -->
+
+    <!-- Display error message if any -->
+    @if (session('error'))
+    <div class="alert alert-danger">
+        {{ session('error') }}
+    </div>
+    @endif
+
+    <!-- Display validation errors -->
+    @if ($errors->any())
+    <div class="alert alert-danger">
+        <ul>
+            @foreach ($errors->all() as $error)
+            <li>{{ $error }}</li>
+            @endforeach
+        </ul>
+    </div>
+    @endif
+
+
+
+
+    <div class="card">
+        <div class="card-body">
+            <!-- Banner Creation Form -->
+            <form action="{{route('currentdeals.update' , $currentdealsedit->id)}}" method="POST" enctype="multipart/form-data" id="designerForm">
+                @csrf
+                @method('PUT')
+
+                <div class="form-group">
+                    <label class="form-label" for="type">Select Designer or Shop</label>
+                    <select class="form-control" name="type" id="shop_name" onchange="updateNameDropdown()">
+                        <option value="">Select</option>
+                        <option value="Designer" {{ $currentdealsedit->type == 'Designer' ? 'selected' : '' }}>Designer</option>
+                        <option value="Shop" {{ $currentdealsedit->type == 'Shop' ? 'selected' : '' }}>Shop</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="name">Name</label>
+                    <select class="form-control" name="name" id="name" onchange="updateProductDropdown()">
+                        <option value="">Select</option>
+                        @foreach ($vendoroption as $vendor)
+                        <option
+                            value="{{ $vendor->vendor_type == 2 ? $vendor->username : $vendor->shop_name }}"
+                            {{ $currentdealsedit->name == $vendor->id ? 'selected' : '' }}
+                            data-type="{{ $vendor->vendor_type }}"
+                            data-type2="{{ $vendor->id }}">
+                            {{ $vendor->vendor_type == 2 ? $vendor->username : $vendor->shop_name }}
+                        </option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="product">Product</label>
+                    <select class="form-control" name="product_id" id="product">
+                        <option value="">Select</option>
+                        @foreach ($productdetails as $product)
+                        <option
+                            value="{{ $product->id }}"
+                            {{ $currentdealsedit->product_id == $product->id ? 'selected' : '' }}>
+                            {{ $product->product_name }}
+                        </option>
+                        @endforeach
+                    </select>
+                </div>
+
+
+                <button type="submit" class="btn btn-primary" id="submitBtn">Update Current Deals</button>
+            </form>
+        </div>
+    </div>
+
+
+
+</div>
+
+
+@include('layout.footer')
+
+<!-- Include DataTables CSS and JS -->
+<link rel="stylesheet" href="https://cdn.datatables.net/1.11.5/css/jquery.dataTables.min.css">
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<script src="https://cdn.datatables.net/1.11.5/js/jquery.dataTables.min.js"></script>
+<!-- Include SweetAlert Library -->
+<script src="https://cdn.jsdelivr.net/npm/sweetalert/dist/sweetalert.min.js"></script>
+
+<script>
+    // Initialize DataTable
+    $(document).ready(function() {
+        $('#DesignerTable').DataTable();
+    });
+
+    // Disable submit button after form submission to prevent multiple submissions
+    document.getElementById('designerForm').onsubmit = function() {
+        document.getElementById('submitBtn').disabled = true;
+        document.getElementById('submitBtn').innerText = 'Submitting...';
+    };
+
+    // Preview image before uploading
+    function previewImage(event) {
+        const file = event.target.files[0];
+        const errorContainer = document.getElementById('imgError');
+
+        // Clear any previous error messages
+        errorContainer.innerText = '';
+
+        if (file) {
+            // Check file type
+            const validTypes = ['image/jpeg', 'image/png', 'image/jpg'];
+            if (!validTypes.includes(file.type)) {
+                errorContainer.innerText = 'Invalid file type. Please upload a JPEG or PNG image.';
+                document.getElementById('imgInput').value = ''; // Clear the input
+                return;
+            }
+
+            // Check file size (e.g., 2MB = 2 * 1024 * 1024 bytes)
+            const maxSize = 2 * 1024 * 1024;
+            if (file.size > maxSize) {
+                errorContainer.innerText = 'File size exceeds 2MB. Please upload a smaller image.';
+                document.getElementById('imgInput').value = ''; // Clear the input
+                return;
+            }
+
+            // Check image dimensions
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const img = new Image();
+                img.src = e.target.result;
+
+                img.onload = function() {
+                    const width = img.width;
+                    const height = img.height;
+
+                    if (width !== 960 || height !== 576) {
+                        errorContainer.innerText = 'Invalid dimensions. Please upload an image with dimensions 960x576.';
+                        document.getElementById('imgInput').value = ''; // Clear the input
+                        return;
+                    }
+
+                    // If all checks pass, display the preview
+                    const imagePreview = document.getElementById('imagePreview');
+                    imagePreview.src = e.target.result;
+                    document.getElementById('imagePreviewContainer').style.display = 'block';
+                };
+            };
+
+            reader.readAsDataURL(file);
+        }
+    }
+
+
+
+    // Open image in modal for a larger view
+    function openModal() {
+        const imagePreview = document.getElementById('imagePreview');
+        const modalImage = document.getElementById('modalImage');
+        modalImage.src = imagePreview.src;
+
+        var myModal = new bootstrap.Modal(document.getElementById('imageModal'));
+        myModal.show();
+    }
+
+    // Remove image preview and reset file input
+    function removeImage() {
+        document.getElementById('imgInput').value = '';
+        document.getElementById('imagePreview').src = '';
+        document.getElementById('imagePreviewContainer').style.display = 'none';
+    }
+
+    // SweetAlert confirmation for delete action
+    $(document).on('click', '.delete-btn', function(event) {
+        const form = $(this).closest('.delete-form');
+
+        // Show SweetAlert confirmation dialog
+        swal({
+            title: "Are you sure?",
+            text: "This banner will be deleted!",
+            icon: "warning",
+            buttons: true,
+            dangerMode: true,
+        }).then((willDelete) => {
+            if (willDelete) {
+                form.submit();
+            }
+        });
+    });
+</script>
+<script>
+    // Get the product details passed from the backend
+    const productDetails = @json($productdetails); // All product details
+
+    function updateDropdowns() {
+        const shopTypeDropdown = document.getElementById('shop_name');
+        const nameDropdown = document.getElementById('name');
+        const productDropdown = document.getElementById('product');
+
+        // Clear the product dropdown
+        productDropdown.innerHTML = '<option value="">Select</option>';
+
+        // Get the selected shop type (Designer or Shop)
+        const selectedType = shopTypeDropdown.value;
+
+        // Filter the name dropdown based on the selected shop type
+        const options = nameDropdown.getElementsByTagName('option');
+        for (let option of options) {
+            if (
+                (selectedType === "Designer" && option.dataset.type == 2) ||
+                (selectedType === "Shop" && option.dataset.type == 1)
+            ) {
+                option.style.display = 'block'; // Show relevant options
+            } else {
+                option.style.display = 'none'; // Hide irrelevant options
+            }
+        }
+
+        // Preserve the preselected name value
+        const preselectedName = '{{ $currentdealsedit->name ?? '
+        ' }}';
+        if (preselectedName) {
+            nameDropdown.value = preselectedName;
+            updateProductDropdown(); // Update products based on the preselected name
+        }
+    }
+
+    function updateProductDropdown() {
+        const nameDropdown = document.getElementById('name');
+        const productDropdown = document.getElementById('product');
+
+        // Clear the product dropdown
+        productDropdown.innerHTML = '<option value="">Select</option>';
+
+        // Get the selected vendor ID from the 'data-type2' attribute
+        const selectedOption = nameDropdown.selectedOptions[0];
+        const selectedVendorId = selectedOption ? selectedOption.getAttribute('data-type2') : null;
+
+        if (selectedVendorId) {
+            // Filter products based on vendor_id
+            const filteredProducts = productDetails.filter(product => product.vendor_id == selectedVendorId);
+
+            if (filteredProducts.length > 0) {
+                filteredProducts.forEach(product => {
+                    const productOption = document.createElement('option');
+                    productOption.value = product.id; // Product ID
+                    productOption.textContent = product.product_name; // Product name
+                    productDropdown.appendChild(productOption);
+                });
+
+                // Preserve the preselected product value
+                const preselectedProduct = '{{ $currentdealsedit->product_id ?? '
+                ' }}';
+                if (preselectedProduct) {
+                    productDropdown.value = preselectedProduct;
+                }
+            } else {
+                const noProductOption = document.createElement('option');
+                noProductOption.value = '';
+                noProductOption.textContent = 'No products available';
+                productDropdown.appendChild(noProductOption);
+            }
+        }
+    }
+
+    // Attach event listeners
+    document.getElementById('shop_name').addEventListener('change', updateDropdowns);
+    document.getElementById('name').addEventListener('change', updateProductDropdown);
+
+    // Initialize dropdowns on page load
+    document.addEventListener('DOMContentLoaded', () => {
+        // Set the initial dropdowns based on the preselected database values
+        const shopTypeDropdown = document.getElementById('shop_name');
+        const nameDropdown = document.getElementById('name');
+
+        // Set shop type and trigger the corresponding logic
+        shopTypeDropdown.value = '{{ $currentdealsedit->type ?? '
+        ' }}';
+        updateDropdowns();
+
+        // Ensure the name dropdown and product dropdown are populated with the correct values
+        const preselectedName = '{{ $currentdealsedit->name ?? '
+        ' }}';
+        if (preselectedName) {
+            nameDropdown.value = preselectedName;
+            updateProductDropdown();
+        }
+    });
+</script>

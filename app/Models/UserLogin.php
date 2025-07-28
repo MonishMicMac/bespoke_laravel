@@ -27,8 +27,10 @@ class UserLogin extends Model
         'otp',
         'address',
         'pincode',
+        'fcm',
         'c_date',
         'action',
+        'img_path'
     ];
 
     // The attributes that should be hidden for arrays (e.g., password).

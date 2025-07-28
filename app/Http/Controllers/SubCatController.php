@@ -1,11 +1,14 @@
 <?php
 
 namespace App\Http\Controllers;
+
 use Illuminate\Validation\Rule;
 use App\Models\Category;
 use App\Models\Subcategory;
 use Illuminate\Http\Request;
+
 use Storage;
+
 
 class SubCatController extends Controller
 {
@@ -22,12 +25,22 @@ class SubCatController extends Controller
     // Store a new subcategory
     public function store(Request $request)
     {
-        // Validate the input
+
+
         $request->validate([
-            'name' => 'required|string|max:255|unique:subcategories,name', // Ensure name is unique in subcategories
+            'name' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('subcategories', 'name')->where(function ($query) {
+                    $query->where('action', 0); // Add the condition for action = 0
+                }),
+            ],
+            'category_type' => 'required',
             'category_id' => 'required|exists:categories,id', // Ensure category exists in the database
             'img_path' => 'nullable|image|mimes:png,jpg,jpeg|max:2048', // Validate image file (supports PNG, JPG, JPEG)
         ]);
+
 
 
         // Handle the image upload
@@ -40,6 +53,7 @@ class SubCatController extends Controller
         // Create the subcategory with the image path (if provided)
         Subcategory::create([
             'name' => $request->name,
+            'category_type' => $request->category_type,
             'category_id' => $request->category_id,
             'img_path' => $imgPath, // Store the image path
         ]);
@@ -51,9 +65,15 @@ class SubCatController extends Controller
     // Edit a subcategory
     public function edit(Subcategory $subcategory)
     {
-        $categories = Category::where('action', '0')->get(); // Only active categories
-        return view('subCategory.edit', compact('subcategory', 'categories'));
+        // Fetch all categories
+        $categories = Category::where('action', '0')->get();
+
+        // Get unique category types while keeping the first matching row for each type
+        $categorytypeunique = $categories->unique('type')->values();
+
+        return view('subCategory.edit', compact('subcategory', 'categories', 'categorytypeunique'));
     }
+
 
     public function update(Request $request, Subcategory $subcategory)
     {
@@ -66,6 +86,7 @@ class SubCatController extends Controller
                 Rule::unique('subcategories')->ignore($subcategory->id), // Ignore current subcategory's name
             ], // Ensure name is unique in subcategories, except for the current one
             'category_id' => 'required|exists:categories,id', // Ensure category exists in the database
+            'category_type' => 'required',
             'img_path' => 'nullable|image|mimes:png|max:2048', // Validate image file (supports PNG, JPG, JPEG)
         ]);
 
@@ -86,12 +107,50 @@ class SubCatController extends Controller
         // Update the subcategory with new data (including img_path if changed)
         $subcategory->update([
             'name' => $request->name,
+            'category_type' => $request->category_type,
             'category_id' => $request->category_id,
             'img_path' => $subcategory->img_path, // Ensure img_path is updated if a new image was uploaded
         ]);
 
         return redirect()->route('subcategories.index')->with('success', 'Subcategory updated successfully.');
     }
+
+    public function subcategorylist(Request $request)
+    {
+        $imagebaseurl = "http://3.7.112.78/bespoke/storage/app/public/";
+
+        // Check if 'id' is provided in the request
+        $query = Subcategory::select('id', 'name', 'category_type', 'category_id', 'img_path')
+            ->where('action', '0');
+
+        if ($request->has('category_id')) {
+            $query->where('category_id', $request->category_id);
+        }
+
+        $subcategory = $query->get();
+
+        // Check if subcategories are found
+        if ($subcategory->isEmpty()) {
+            return response()->json([
+                'status' => 'false',
+                'message' => 'No Subcategory Found',
+                'data' => []
+            ]);
+        }
+
+        // Append image URL to each subcategory
+        $subcategory = $subcategory->map(function ($item) use ($imagebaseurl) {
+            $item->img_path = $imagebaseurl . $item->img_path;
+            return $item;
+        });
+
+        return response()->json([
+            'status' => 'true',
+            'message' => 'Data retrieved successfully.',
+            'data' => $subcategory
+        ]);
+    }
+
 
 
     // Soft delete a subcategory (update action to 1)
@@ -102,6 +161,4 @@ class SubCatController extends Controller
 
         return redirect()->route('subcategories.index')->with('success', 'Subcategory deleted successfully.');
     }
-
-
 }

@@ -1,10 +1,24 @@
 <?php
 
 namespace App\Http\Controllers\Api;
+
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use App\Http\Controllers\Controller;
 use App\Models\VendorLogin;
+use App\Models\UserLogin;
+use App\Models\DesignerWishlist;
+use App\Models\UserCart;
+
+
+use App\Models\ShopWishlist;
+use App\Models\DesignerSpecialities;
+use App\Models\UserFavourites;
+use App\Models\SaleOrder;
+
+
+use App\Models\Product;
+
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;  // Import the Validator facade
 
@@ -12,39 +26,135 @@ class VendorController extends Controller
 {
     public function store(Request $request)
     {
-        // Validate the incoming request using Validator facade with unique rule
+
+        // Validate the incoming request
         $validator = Validator::make($request->all(), [
-            'shop_name' => 'required|string|max:255',
             'username' => 'required|string|max:255',
-            'mobile_no' => 'required|string|max:15|unique:vendor_login,mobile_no',
-            'email' => 'required|email|unique:vendor_login,email',
-            'password' => 'required|string|min:8',
+            'mobile_no' => 'required|string|max:15',
+            'email' => 'required|email',
+            'type' => 'required',
+            'shop_name' => 'required',
         ]);
 
-        // Check if validation fails
+        // If validation fails, return errors
         if ($validator->fails()) {
-            // Return validation errors as a response
             return response()->json([
-                'message' => 'Validation failed',
-                'errors' => $validator->errors()
-            ]); // 400 for bad request
+                'status' => 'false',
+                'message' => $validator->errors()->first(),
+            ]); // 422 Unprocessable Entity for validation errors
         }
 
-        // Create the vendor login entry
-        $vendor = VendorLogin::create([
-            'shop_name' => $request->shop_name,
-            'username' => $request->username,
-            'mobile_no' => $request->mobile_no,
-            'email' => $request->email,
-            'password' => $request->password, // Hash the password for storage
-        ]);
+        $existingUserByEmail = VendorLogin::where('email', $request->email)
+            ->whereNull('password')
+            ->first();
 
-        // Return the newly created vendor as a response
-        return response()->json(['message' => 'Vendor created successfully', 'data' => $vendor]);
+        if ($existingUserByEmail) {
+            // Update the mobile number and generate a new OTP
+            $otp = rand(100000, 999999); // Generate OTP
+            $existingUserByEmail->username = $request->username;
+            $existingUserByEmail->mobile_no = $request->mobile_no; // Update the mobile number
+            $existingUserByEmail->otp = $otp;
+            $existingUserByEmail->vendor_type = $request->type;
+            $existingUserByEmail->shop_name = $request->shop_name;
+            $existingUserByEmail->save();
+
+            // Send OTP via email
+            $this->sendOtpEmail($existingUserByEmail->email, $otp);
+
+            return response()->json([
+                'status' => 'true',
+                'message' => 'Mobile number updated and OTP sent to your email.',
+                'data' => [
+                    'id' => $existingUserByEmail->id,
+                    'username' => $existingUserByEmail->username,
+                    'mobile_no' => $existingUserByEmail->mobile_no,
+                    'email' => $existingUserByEmail->email,
+                    'otp' => "" . $otp, // Explicitly include OTP in the response
+                ]
+            ], 200);
+        }
+
+
+        // Check if the mobile number already exists
+        $existingUserByMobile = VendorLogin::where('mobile_no', $request->mobile_no)->first();
+
+
+        // If the user already exists and has a password set
+        if ($existingUserByMobile && !empty($existingUserByMobile->password)) {
+            return response()->json([
+                'status' => 'false',
+                'message' => 'Account already exists with a password.',
+            ], 200);
+        }
+
+        // If the user exists but doesn't have a password (update OTP)
+        if ($existingUserByMobile) {
+            $otp = rand(100000, 999999); // Generate OTP
+            $existingUserByMobile->email = $request->email;
+            $existingUserByMobile->username = $request->username;
+            $existingUserByMobile->otp = $otp;
+            $existingUserByMobile->vendor_type = $request->type;
+            $existingUserByEmail->shop_name = $request->shop_name;
+            $existingUserByMobile->save();
+
+            // Send OTP via email
+            $this->sendOtpEmail($request->email, $otp);
+
+            return response()->json([
+                'status' => 'true',
+                'message' => 'OTP has been updated and sent to your email.',
+                'otp' => $otp, // Optional: Remove OTP in production for security reasons
+            ], 200);
+        }
+
+        $otp = rand(100000, 999999); // Generate OTP
+        $user = new VendorLogin();
+        $user->username = $request->username;
+        $user->mobile_no = $request->mobile_no;
+        $user->email = $request->email;
+        $user->vendor_type = $request->type;
+        $user->shop_name = $request->shop_name;
+
+        $user->otp = $otp; // Save OTP
+        $user->save();
+
+        // Send OTP via email
+        $this->sendOtpEmail($request->email, $otp);
+
+        // Add OTP to user object for response
+        $user->otp = $otp; // You can explicitly add OTP here (even though it was already saved)
+
+        // Return the newly created user along with OTP in data
+        return response()->json([
+            'status' => 'true',
+            'message' => 'User created successfully',
+            'data' => [
+                'id' => $user->id,
+                'username' => $user->username,
+                'mobile_no' => $user->mobile_no,
+                'email' => $user->email,
+                'otp' => "" . $user->otp, // Explicitly add OTP to response
+            ]
+        ]);
+    }
+
+    protected function sendOtpEmail($email, $otp)
+    {
+
+
+        $data = [
+            'otp' => $otp,
+        ];
+
+        Mail::raw("Your OTP is: $otp. It is valid for 10 minutes.", function ($message) use ($email) {
+            $message->to($email)
+                ->subject('Password Reset OTP');
+        });
     }
 
     public function update(Request $request, $id)
     {
+
         // Find the vendor by ID
         $vendor = VendorLogin::find($id);
 
@@ -77,9 +187,10 @@ class VendorController extends Controller
         // Check if validation fails
         if ($validator->fails()) {
             return response()->json([
+                'status' => 'false',
                 'message' => 'Validation failed',
                 'errors' => $validator->errors()
-            ], 400);
+            ]);
         }
 
         // If 'email' is provided, update it
@@ -122,11 +233,9 @@ class VendorController extends Controller
 
                 // Optionally, save the vendor record
                 $vendor->save();
-
-                return response()->json(['success' => 'Image uploaded successfully', 'path' => $filename], 200);
             } else {
                 // Handle invalid Base64 image format
-                return response()->json(['error' => 'Invalid base64 string'], 400);
+                return response()->json(['error' => 'Invalid base64 string']);
             }
         }
 
@@ -193,6 +302,23 @@ class VendorController extends Controller
         // Save the updated vendor
         $vendor->save();
 
+
+        if ($request->has('specialists')) {
+            $specialists = $request->specialists; // Expecting an array of specialist names or IDs
+
+
+            // Remove existing entries for this vendor
+            DesignerSpecialities::where('vendor_id', $vendor->id)->delete();
+
+            foreach ($specialists as $specialist) {
+                DesignerSpecialities::create([
+                    'vendor_id' => $vendor->id,
+                    'speciality_name' => $specialist, // Adjust according to your table structure
+                ]);
+            }
+        }
+
+
         return response()->json(['message' => 'Vendor updated successfully', 'data' => $vendor], 200);
     }
 
@@ -209,91 +335,278 @@ class VendorController extends Controller
 
         // Check if the vendor exists
         if (!$vendor) {
-            return response()->json(['message' => 'Vendor not found'], 404);
+            return response()->json(['status' => 'false', 'message' => 'Vendor not found']);
         }
 
 
 
         // If successful, you can return some kind of success response, e.g., a token or vendor data
-        return response()->json(['message' => 'Login successful', 'vendor' => $vendor], 200);
+        return response()->json(['status' => 'true', 'message' => 'Login successful', 'vendor' => $vendor], 200);
     }
 
     public function sendOtp(Request $request)
-{
-  
-    $validator = Validator::make($request->all(), [
-        'email' => 'required|email',
-    ]);
+    {
 
-    // Check if validation fails
-    if ($validator->fails()) {
+        $validator = Validator::make($request->all(), [
+            'email' => 'required|email',
+        ]);
+
+        // Check if validation fails
+        if ($validator->fails()) {
+            return response()->json([
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ], 400);
+        }
+
+        // Find vendor by email
+        $vendor = VendorLogin::where('email', $request->email)->first();
+
+        if (!$vendor) {
+            return response()->json(['message' => 'Vendor not found'], 404);
+        }
+
+        // Generate a 6-digit OTP
+        $otp = random_int(100000, 999999);
+
+        // Save OTP and its expiration time (e.g., 10 minutes) in the database
+        $vendor->otp = $otp;
+        $vendor->otp_expires_at = now()->addMinutes(10);
+        $vendor->save();
+
+        // Send OTP to email
+        Mail::raw("Your OTP is: $otp. It is valid for 10 minutes.", function ($message) use ($vendor) {
+            $message->to($vendor->email)
+                ->subject('Password Reset OTP');
+        });
+
+        return response()->json(['status' => 'true', 'message' => 'OTP sent to email successfully ', 'otp' => $otp], 200);
+    }
+
+    public function verifyOtpAndResetPassword(Request $request)
+    {
+        // Use the Validator facade to validate the input
+        $validator = Validator::make($request->all(), [
+            'email' => 'required|email',
+
+            'new_password' => 'required|string|min:8',
+        ]);
+
+        // Check if validation fails
+        if ($validator->fails()) {
+            return response()->json([
+                'status' => 'false',
+                'message' => 'Validation failed',
+                'errors' => $validator->errors(),
+            ]);
+        }
+
+        // Find vendor by email
+        $vendor = VendorLogin::where('email', $request->email)->first();
+
+        if (!$vendor) {
+            return response()->json(['status' => 'false', 'message' => 'Vendor not found']);
+        }
+
+
+
+        $vendor->password = $request->new_password;
+        $vendor->otp = null;
+        $vendor->otp_expires_at = null;
+        $vendor->save();
+
+        return response()->json(['status' => 'true', 'message' => 'Password reset successfully']);
+    }
+
+    public function shoplistview(Request $request)
+    {
+        // Check if user_id is provided and valid
+        $user_id = null;
+        if ($request->has("user_id")) {
+            $user = UserLogin::where("action", '0')->where('id', $request->user_id)->first();
+
+            if (!$user) {
+                return response()->json([
+                    'status' => 'false',
+                    'message' => 'No User found.',
+                    'data' => []
+                ]);
+            }
+
+            $user_id = $request->user_id; // Store user_id for later wishlist check
+        }
+
+        // Fetch vendors
+        $shoplist = VendorLogin::select('id', 'shop_name', 'img_path', 'is_customization', 'title', 'rating')
+            ->where('action', '0')
+            ->where('vendor_type', '1')
+            ->where('approval_status', '1')
+            ->get();
+
+        // Check if any vendors exist
+        if ($shoplist->isEmpty()) {
+            return response()->json([
+                'status' => 'false',
+                'message' => 'No Shop List found.',
+                'data' => []
+            ]);
+        }
+
+        // Base URL for images
+        $baseImageUrl = "http://3.7.112.78/bespoke/public/";
+
+        // Fetch lowest offer price and check wishlist for each vendor
+        $shoplist->transform(function ($shop) use ($user_id, $baseImageUrl) {
+            // Prepend base URL to the image path
+            $shop->img_path = $shop->img_path ? $baseImageUrl . $shop->img_path : null;
+
+            $lowestProduct = Product::where('vendor_id', $shop->id)
+                ->orderBy('offer_price', 'asc')
+                ->select('actual_price', 'offer_price') // Fetch actual_price and offer_price
+                ->first();
+
+            if ($lowestProduct) {
+                $shop->lowest_offer_price = $lowestProduct->offer_price;
+                $shop->actual_price = $lowestProduct->actual_price;
+
+                // Calculate discount percentage
+                $shop->discount_percentage = $lowestProduct->actual_price > 0
+                    ? round((($lowestProduct->actual_price - $lowestProduct->offer_price) / $lowestProduct->actual_price) * 100)
+                    : 0;
+            } else {
+                $shop->lowest_offer_price = null;
+                $shop->actual_price = null;
+                $shop->discount_percentage = null;
+            }
+
+            // Check if the shop is in the user's wishlist
+            if ($user_id) {
+                $isWishlisted = DesignerWishlist::where('user_id', $user_id)
+                    ->where('designer_id', $shop->id)
+                    ->where('action', '0') // Ensure it's active
+                    ->exists();
+
+                $shop->wishlist = $isWishlisted; // true if wishlisted, false otherwise
+            } else {
+                $shop->wishlist = false; // If no user_id provided, default to false
+            }
+
+            return $shop;
+        });
+
         return response()->json([
-            'message' => 'Validation failed',
-            'errors' => $validator->errors(),
-        ], 400);
+            'status' => 'true',
+            'message' => 'Data retrieved successfully.',
+            'data' => $shoplist
+        ]);
     }
 
-    // Find vendor by email
-    $vendor = VendorLogin::where('email', $request->email)->first();
-
-    if (!$vendor) {
-        return response()->json(['message' => 'Vendor not found'], 404);
+    public function shopProductList(Request $request)
+{
+    // Validate shop_id
+    if (!$request->has('shop_id')) {
+        return response()->json([
+            'status' => 'false',
+            'message' => 'Shop ID is required.',
+            'data' => []
+        ]);
     }
 
-    // Generate a 6-digit OTP
-    $otp = random_int(100000, 999999);
+    $shop_id = $request->shop_id;
+    $user_id = $request->user_id ?? null; // Optional user ID
 
-    // Save OTP and its expiration time (e.g., 10 minutes) in the database
-    $vendor->otp = $otp;
-    $vendor->otp_expires_at = now()->addMinutes(10);
-    $vendor->save();
+    // Check if shop exists
+    $shop = VendorLogin::select('id', 'shop_name', 'img_path', 'is_customization', 'title', 'rating')
+        ->where('id', $shop_id)
+        ->where('action', '0')
+        ->where('vendor_type', '1')
+        ->where('approval_status', '1')
+        ->first();
 
-    // Send OTP to email
-    Mail::raw("Your OTP is: $otp. It is valid for 10 minutes.", function ($message) use ($vendor) {
-        $message->to($vendor->email)
-            ->subject('Password Reset OTP');
+    if (!$shop) {
+        return response()->json([
+            'status' => 'false',
+            'message' => 'No Shop found.',
+            'data' => []
+        ]);
+    }
+
+    // Base URL for images
+    $baseImageUrl = "http://3.7.112.78/bespoke/public/";
+
+    // Prepend base URL to the shop image path
+    $shop->img_path = $shop->img_path ? $baseImageUrl . $shop->img_path : null;
+
+    // Fetch products of the shop with join to get category and subcategory names
+    $products = Product::select(
+        'products.id',
+        'products.product_name',
+        'products.actual_price',
+        'products.offer_price',
+        'products.main_image',
+        'categories.name as category_name',
+        'subcategories.name as subcategory_name',
+        'rating'
+    )
+        ->join('categories', 'products.category', '=', 'categories.id')  // Join with categories
+        ->join('subcategories', 'products.subcategory', '=', 'subcategories.id')  // Join with subcategories
+        ->where('products.vendor_id', $shop_id)
+        ->where('products.action', '0') // Ensure the product is active
+        ->get();
+
+    // Add "bestseller" attribute based on sale orders
+    $products->transform(function ($product) {
+        // Check if the product exists in the sale_order table (bestseller)
+        $product->bestseller = SaleOrder::where('product_id', $product->id)
+            ->where('action', '0')  // Ensure the sale order is active
+            ->exists();
+
+        return $product;
     });
 
-    return response()->json(['message' => 'OTP sent to email successfully'], 200);
-}
+    // Get user's favorite product IDs if user_id is provided
+    $favoriteProductIds = [];
+    $cartProductIds = [];
 
-public function verifyOtpAndResetPassword(Request $request)
-{
-    // Use the Validator facade to validate the input
-    $validator = Validator::make($request->all(), [
-        'email' => 'required|email',
-        'otp' => 'required|numeric',
-        'new_password' => 'required|string|min:8',
+    if ($user_id) {
+        // Fetch favorite products
+        $favoriteProductIds = UserFavourites::where('user_id', $user_id)
+            ->where('action', '0') // Ensure it's active
+            ->pluck('product_id')
+            ->toArray();
+
+        // Fetch products in the user's cart
+        $cartProductIds = UserCart::where('user_id', $user_id)
+            ->where('action', '0') // Ensure it's active
+            ->pluck('product_id')
+            ->toArray();
+    }
+
+    // Process products
+    $products->transform(function ($product) use ($baseImageUrl, $favoriteProductIds, $cartProductIds) {
+        // Prepend base URL to the product image path
+        $product->main_image = $product->main_image ? $baseImageUrl . $product->main_image : null;
+
+        // Calculate discount percentage
+        $product->discount_percentage = $product->actual_price > 0
+            ? round((($product->actual_price - $product->offer_price) / $product->actual_price) * 100)
+            : 0;
+
+        // Check if the product is in the user's wishlist
+        $product->wishlist = in_array($product->id, $favoriteProductIds);
+
+        // Check if the product is in the user's cart
+        $product->iscarted = in_array($product->id, $cartProductIds);
+
+        return $product;
+    });
+
+    $shop->products = $products;
+    return response()->json([
+        'status' => 'true',
+        'message' => 'Data retrieved successfully.',
+        'shop' => $shop,
     ]);
-
-    // Check if validation fails
-    if ($validator->fails()) {
-        return response()->json([
-            'message' => 'Validation failed',
-            'errors' => $validator->errors(),
-        ], 400);
-    }
-
-    // Find vendor by email
-    $vendor = VendorLogin::where('email', $request->email)->first();
-
-    if (!$vendor) {
-        return response()->json(['message' => 'Vendor not found'], 404);
-    }
-
-
-    if ($vendor->otp !== $request->otp ) {
-        return response()->json(['message' => 'Invalid or expired OTP'], 400);
-    }
-
-    $vendor->password = $request->new_password;
-    $vendor->otp = null;
-    $vendor->otp_expires_at = null;
-    $vendor->save();
-
-    return response()->json(['message' => 'Password reset successfully'], 200);
 }
 
-
-    
 }

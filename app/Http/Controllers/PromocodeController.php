@@ -27,7 +27,7 @@ class PromocodeController extends Controller
             'expire_date' => 'required|date',
             'discount_type' => 'required|in:0,1',
             'discount' => 'required|numeric',
-            'from_date' => 'nullable|date',
+            'from_date' => 'nullable|date|before:expire_date', // Ensure from_date is before expire_date,
            
             'action' => 'nullable|in:0,1'
         ]);
@@ -62,7 +62,7 @@ public function update(Request $request, $id)
         'expire_date' => 'required|date',
         'discount_type' => 'required|in:0,1',
         'discount' => 'required|numeric',
-        'from_date' => 'nullable|date',
+        'from_date' => 'nullable|date|before:expire_date', // Ensure from_date is before expire_date,
         'action' => 'nullable|in:0,1'
     ]);
 

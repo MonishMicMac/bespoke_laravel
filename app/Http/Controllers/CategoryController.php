@@ -1,8 +1,9 @@
 <?php
 
 namespace App\Http\Controllers;
-
+use Illuminate\Validation\Rule;
 use App\Models\Category;
+use App\Models\Subcategory;
 use Illuminate\Http\Request;
 use Storage;
 use Validator;
@@ -12,13 +13,24 @@ class CategoryController extends Controller
     // Updated Route Definitions
     public function store(Request $request)
     {
+        // dd($request);
         // Validate the input
         $validator = Validator::make($request->all(), [
-            'name' => 'required|string|max:255|unique:categories,name',
+
+            'category_type' => 'required',
+            'category_name' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('categories', 'name')->where(function ($query) {
+                    $query->where('action', 0); // Add the condition for action = 0
+                }),
+            ],
             'img_path' => 'nullable|image|mimes:png|max:2048',
         ]);
 
         if ($validator->fails()) {
+            // dd($validator);
             return redirect()->back()
                 ->withErrors($validator)
                 ->withInput();
@@ -30,7 +42,8 @@ class CategoryController extends Controller
         }
 
         Category::create([
-            'name' => $request->name,
+            'type' => $request->category_type,
+            'name' => $request->category_name,
             'action' => $request->input('action', '0'),
             'img_path' => $imgPath,
         ]);
@@ -61,7 +74,10 @@ class CategoryController extends Controller
 
     public function update(Request $request, Category $category, $id)
     {
+
+
         $request->validate([
+            'category_type' => 'required',
             'name' => 'required|string|max:255',
             'img_path' => 'nullable|image|mimes:png|max:2048',
         ]);
@@ -79,6 +95,7 @@ class CategoryController extends Controller
 
 
         $category->update([
+            'type' => $request->category_type,
             'name' => $request->name,
             'img_path' => $category->img_path,
         ]);
@@ -101,6 +118,17 @@ class CategoryController extends Controller
 
         return redirect()->route('categories.index')->with('success', 'Category updated successfully.');
     }
-    
 
+
+    public function getSubcategory(Request $request)
+    {
+        // Ensure the category_id is passed
+        $categoryId = $request->category_id;
+
+        // Retrieve subcategories for the selected category
+        $subcategories = Subcategory::where('category_id', $categoryId)->get();
+
+        // Return the subcategories as JSON
+        return response()->json($subcategories);
+    }
 }

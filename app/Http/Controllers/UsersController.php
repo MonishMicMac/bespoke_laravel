@@ -14,32 +14,29 @@ class UsersController extends Controller
         $toDate = $request->input('to_date');
         $approvalStatus = $request->input('approve_status');
 
-        // Query the database only if filters are applied
-        $users = null; // Default value if no filters are applied
+        // Start with a base query
+        $users = UserLogin::where('action', '0');
 
-
-        if ($fromDate || $toDate || $approvalStatus !== null) {
-            $users = UserLogin::query();
-
-            if ($fromDate) {
-                $users->whereDate('created_at', '>=', $fromDate);
-            }
-
-            if ($toDate) {
-                $users->whereDate('created_at', '<=', $toDate);
-            }
-
-            if ($approvalStatus !== null) {
-                $users->where('approval_status', $approvalStatus);
-            }
-
-            $users = $users->where('action','0')->get();
-
+        // Apply filters only if provided
+        if ($fromDate) {
+            $users->whereDate('created_at', '>=', $fromDate);
         }
+
+        if ($toDate) {
+            $users->whereDate('created_at', '<=', $toDate);
+        }
+
+        if ($approvalStatus !== null) {
+            $users->where('approval_status', $approvalStatus);
+        }
+
+        // Execute the query and retrieve data
+        $users = $users->get();
 
         // Pass data to the view
         return view('users.index', compact('users'));
     }
+
 
     public function edit($id)
     {
@@ -83,5 +80,12 @@ class UsersController extends Controller
         return redirect()->route('user.view')->with('success', 'User deleted successfully');
     }
 
-    
+    public function details($id)
+    {
+        $user = UserLogin::find($id); // Fetch user details by ID
+        if ($user) {
+            return response()->json($user); // Return user details as JSON
+        }
+        return response()->json(['error' => 'User not found'], 404);
+    }
 }

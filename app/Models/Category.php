@@ -12,6 +12,7 @@ class Category extends Model
     protected $table = 'categories';  // Specify the table name
 
     protected $fillable = [
+        'type',
         'name',
         'action',
         'img_path'

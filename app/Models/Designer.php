@@ -11,8 +11,11 @@ class Designer extends Model
 
     protected $table = 'designer';
     protected $fillable = [
+        'designer_id',
         'designer_name',
         'designer_image',
-        'title',
+        'designer_title',
+        'designer_rating',
+
     ];
 }
