@@ -8,8 +8,11 @@ use App\Models\Product;
 use App\Models\UserFavourites;
 use App\Models\UserCart;
 
-
+use App\Models\VendorLogin;
 use Illuminate\Http\Request;
+
+use Illuminate\Support\Facades\Validator;
+
 
 class CurrentDealsController extends Controller
 {
@@ -162,4 +165,109 @@ class CurrentDealsController extends Controller
             'data' => $currentdealsview
         ]);
     }
+
+
+
+      public function index(Request $request)
+    {
+        $perPage = $request->input('per_page', 10);
+        $search = $request->input('search');
+
+        // Eager load 'product' relationship if defined in model, otherwise we rely on frontend lookup
+        $query = CurrentDeals::where('action', '0')->orderBy('id', 'desc');
+
+        if ($search) {
+            $query->where('name', 'LIKE', "%{$search}%")
+                  ->orWhere('type', 'LIKE', "%{$search}%");
+        }
+
+        $data = $query->paginate($perPage);
+
+        return response()->json(['status' => true, 'data' => $data]);
+    }
+
+    // 2. Get Meta Data (Vendors & Products)
+    public function getMetaData()
+    {
+        // Fetch all vendors to filter by type (1=Shop, 2=Designer)
+        $vendors = VendorLogin::select('id', 'vendor_type', 'username', 'shop_name')->get();
+        
+        // Fetch products to filter by vendor_id
+        $products = Product::select('id', 'vendor_id', 'product_name')->get();
+
+        return response()->json([
+            'status' => true,
+            'vendors' => $vendors,
+            'products' => $products
+        ]);
+    }
+
+    // 3. Store
+    public function store(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'type' => 'required|in:Designer,Shop',
+            'name' => 'required', // Vendor Name (username or shop_name)
+            'product_id' => 'required|exists:products,id',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['errors' => $validator->errors()], 422);
+        }
+
+        $deal = CurrentDeals::create([
+            'type' => $request->type,
+            'name' => $request->name,
+            'product_id' => $request->product_id,
+            'action' => '0'
+        ]);
+
+        return response()->json([
+            'status' => true, 
+            'message' => 'Deal added successfully.', 
+            'deal' => $deal
+        ]);
+    }
+
+    // 4. Update
+    public function update(Request $request, $id)
+    {
+        $deal = CurrentDeals::find($id);
+        if (!$deal) return response()->json(['message' => 'Not found'], 404);
+
+        $validator = Validator::make($request->all(), [
+            'type' => 'required|in:Designer,Shop',
+            'name' => 'required',
+            'product_id' => 'required|exists:products,id',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['errors' => $validator->errors()], 422);
+        }
+
+        $deal->update([
+            'type' => $request->type,
+            'name' => $request->name,
+            'product_id' => $request->product_id,
+        ]);
+
+        return response()->json([
+            'status' => true, 
+            'message' => 'Deal updated successfully.', 
+            'deal' => $deal
+        ]);
+    }
+
+    // 5. Destroy
+    public function destroy($id)
+    {
+        $deal = CurrentDeals::find($id);
+        if (!$deal) return response()->json(['message' => 'Not found'], 404);
+
+        $deal->action = '1'; // Soft delete
+        $deal->save();
+
+        return response()->json(['status' => true, 'message' => 'Deal deleted successfully.']);
+    }
+
 }

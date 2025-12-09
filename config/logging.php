@@ -51,6 +51,12 @@ return [
     */
 
     'channels' => [
+        'product_errors' => [
+    'driver' => 'single',
+    'path' => storage_path('logs/product_errors.log'),
+    'level' => 'error',
+],
+
         'stack' => [
             'driver' => 'stack',
             'channels' => ['single'],

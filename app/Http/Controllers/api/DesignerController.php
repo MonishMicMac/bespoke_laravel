@@ -15,11 +15,13 @@ use App\Models\UserFavourites;
 use App\Models\SaleOrder;
 use App\Models\UserCart;
 
+use Illuminate\Support\Facades\Storage;
 
 use Illuminate\Http\Request;
 
 class DesignerController extends Controller
 {
+    
     public function designerview()
     {
 
@@ -384,6 +386,125 @@ class DesignerController extends Controller
             'status' => 'true',
             'message' => $isMultiple ? 'Designer portfolios added successfully' : 'Designer portfolio added successfully',
         ]);
+    }
+
+
+    public function index(Request $request)
+    {
+        $perPage = $request->input('per_page', 10);
+        $search = $request->input('search');
+
+        $query = Designer::where('action', '0')->orderBy('id', 'desc');
+
+        if ($search) {
+            $query->where('designer_name', 'LIKE', "%{$search}%")
+                  ->orWhere('designer_title', 'LIKE', "%{$search}%");
+        }
+
+        $data = $query->paginate($perPage);
+
+        return response()->json(['status' => true, 'data' => $data]);
+    }
+
+    // 2. Get Vendors (Type 2) for Dropdown
+    public function getMetaData()
+    {
+        $vendors = VendorLogin::where('vendor_type', '2')
+            ->select('id', 'username', 'img_path') // Select username as per legacy code
+            ->get();
+
+        return response()->json([
+            'status' => true,
+            'vendors' => $vendors
+        ]);
+    }
+
+    // 3. Store
+    public function store(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'designer_id' => 'required',
+            'designer_name' => 'required',
+            'designer_title' => 'required',
+            'designer_rating' => 'required|numeric',
+            'img_path' => 'required|image|mimes:jpeg,png,jpg,gif,svg|max:2048',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['errors' => $validator->errors()], 422);
+        }
+
+        $imageName = null;
+        if ($request->hasFile('img_path')) {
+            // Store in 'designer_images' folder within public disk
+            $imageName = $request->file('img_path')->store('designer_images', 'public');
+        }
+
+        $designer = Designer::create([
+            'designer_id' => $request->designer_id,
+            'designer_name' => $request->designer_name,
+            'designer_image' => $imageName,
+            'designer_title' => $request->designer_title,
+            'designer_rating' => $request->designer_rating,
+            'action' => '0'
+        ]);
+
+        return response()->json([
+            'status' => true, 
+            'message' => 'Designer added successfully.', 
+            'designer' => $designer
+        ]);
+    }
+
+    // 4. Update
+    public function update(Request $request, $id)
+    {
+        $designer = Designer::find($id);
+        if (!$designer) return response()->json(['message' => 'Not found'], 404);
+
+        $validator = Validator::make($request->all(), [
+            'designer_id' => 'required',
+            'designer_name' => 'required',
+            'designer_title' => 'required',
+            'designer_rating' => 'required|numeric',
+            'img_path' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg|max:2048',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['errors' => $validator->errors()], 422);
+        }
+
+        if ($request->hasFile('img_path')) {
+            // Delete old image
+            if ($designer->designer_image) {
+                Storage::delete('public/' . $designer->designer_image);
+            }
+            $designer->designer_image = $request->file('img_path')->store('designer_images', 'public');
+        }
+
+        $designer->designer_id = $request->designer_id;
+        $designer->designer_name = $request->designer_name;
+        $designer->designer_title = $request->designer_title;
+        $designer->designer_rating = $request->designer_rating;
+        $designer->save();
+
+        return response()->json([
+            'status' => true, 
+            'message' => 'Designer updated successfully.', 
+            'designer' => $designer
+        ]);
+    }
+
+    // 5. Destroy
+    public function destroy($id)
+    {
+        $designer = Designer::find($id);
+        if (!$designer) return response()->json(['message' => 'Not found'], 404);
+
+        $designer->action = '1'; // Soft delete
+        $designer->save();
+
+        return response()->json(['status' => true, 'message' => 'Designer deleted successfully.']);
     }
 
     

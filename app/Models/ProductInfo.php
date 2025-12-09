@@ -15,7 +15,9 @@ class ProductInfo extends Model
         'product_id',
         'details_name',
         'details_value',
-        'action'
+        'action',
+        'size',
+        'measurment_id'
     ];
 
 }

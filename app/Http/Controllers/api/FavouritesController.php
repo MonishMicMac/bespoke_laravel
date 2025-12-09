@@ -39,7 +39,6 @@ class FavouritesController extends Controller
         $user = UserLogin::where('id', $request->user_id)->where('action', '0')->get();
         $product = Product::where('id', $request->product_id)->where('action', '0')->get();
         $sizeValid =ProductSize::where('product_id', $request->product_id)
-                                            ->where('size', $request->size)
                                             ->where('action', '0')
                                             ->get();
     
@@ -57,7 +56,6 @@ class FavouritesController extends Controller
         $favorite = UserFavourites::create([
             'user_id' => $request->user_id,
             'product_id' => $request->product_id,
-            'size' => $request->size,
             'action' => '0', // Default action set to 1
         ]);
     

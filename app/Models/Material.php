@@ -9,8 +9,17 @@ class Material extends Model
 {
     use HasFactory;
 
-    protected $table = 'material';
+    protected $fillable = [
+        'product_id',
+        'material_name',
+        'material_image_url',
+    ];
 
-    protected $fillable=['product_id','material_name','price','img_path','action'];
-    
+    /**
+     * A material belongs to a product
+     */
+    public function product()
+    {
+        return $this->belongsTo(Product::class);
     }
+}

@@ -8,4 +8,9 @@ use Illuminate\Database\Eloquent\Model;
 class SuperSaveDeals extends Model
 {
     use HasFactory;
+
+    protected $fillable = [
+    'type', 'name', 'product_id', 'title', 'price', 'brand_logo', 'action'
+];
+
 }

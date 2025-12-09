@@ -6,7 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Subcategory;
 use Illuminate\Http\Request;
-
+use Validator;
+use Illuminate\Validation\Rule;
 class CategoryController extends Controller
 {
     public function view()
@@ -110,4 +111,121 @@ class CategoryController extends Controller
             'categories' => $categoriesview,
         ]);
     }
+
+
+  public function index(Request $request)
+{
+    $perPage = $request->input('per_page', 10);
+    $search = $request->input('search');
+
+    $query = Category::where('action', '0');
+
+    // Add Search Logic
+    if ($search) {
+        $query->where('name', 'LIKE', "%{$search}%");
+    }
+
+    // Order by newest first usually looks better in Data Tables
+    $categories = $query->orderBy('id', 'desc')->paginate($perPage);
+
+    return response()->json([
+        'status' => true,
+        'data' => $categories 
+    ]);
+}
+
+      public function show($id)
+    {
+        $category = Category::where('action', '0')->find($id);
+
+        if (!$category) {
+            return response()->json(['status' => false, 'message' => 'Category not found'], 404);
+        }
+
+        return response()->json(['status' => true, 'category' => $category]);
+    }
+
+     public function store(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'category_type' => 'required',
+            'category_name' => [
+                'required', 'max:255',
+                Rule::unique('categories', 'name')->where(fn ($q) => $q->where('action', 0)),
+            ],
+            'img_path' => 'nullable|image|mimes:png,jpg,jpeg|max:2048'
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['status' => false, 'errors' => $validator->errors()], 422);
+        }
+
+        $imgPath = null;
+
+        if ($request->hasFile('img_path')) {
+            $imgPath = $request->file('img_path')->store('categories', 'public');
+        }
+
+        $category = Category::create([
+            'type' => $request->category_type,
+            'name' => $request->category_name,
+            'img_path' => $imgPath,
+            'action' => '0'
+        ]);
+
+        return response()->json(['status' => true, 'message' => 'Category added', 'category' => $category]);
+    }
+
+     public function update(Request $request, $id)
+    {
+        $category = Category::where('action', 0)->find($id);
+
+        if (!$category) {
+            return response()->json(['status' => false, 'message' => 'Category not found'], 404);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'category_type' => 'required',
+            'category_name' => [
+                'required', 'max:255',
+                Rule::unique('categories', 'name')
+                    ->ignore($id)
+                    ->where(fn ($q) => $q->where('action', 0)),
+            ],
+            'img_path' => 'nullable|image|mimes:png,jpg,jpeg|max:2048'
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['status' => false, 'errors' => $validator->errors()], 422);
+        }
+
+        if ($request->hasFile('img_path')) {
+            if ($category->img_path) {
+                Storage::delete('public/' . $category->img_path);
+            }
+            $category->img_path = $request->file('img_path')->store('categories', 'public');
+        }
+
+        $category->update([
+            'type' => $request->category_type,
+            'name' => $request->category_name,
+        ]);
+
+        return response()->json(['status' => true, 'message' => 'Category updated', 'category' => $category]);
+    }
+
+    public function destroy($id)
+    {
+        $category = Category::find($id);
+
+        if (!$category) {
+            return response()->json(['status' => false, 'message' => 'Category not found'], 404);
+        }
+
+        $category->action = '1';
+        $category->save();
+
+        return response()->json(['status' => true, 'message' => 'Category deleted']);
+    }
+    
 }

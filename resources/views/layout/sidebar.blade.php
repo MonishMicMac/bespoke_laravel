@@ -17,6 +17,8 @@
                     alt="dashboard"><span>Master</span><i class="feather icon-chevron-right pull-right"></i>
             </a>
             <ul class="vertical-submenu">
+                  <li><a href="/bespoke/public/measurements"><img src="http://3.7.112.78/bespoke/public/sidebaricon/commission.png" alt="" style="max-width: 20px;margin-right:5px;">Size Profile</a></li>
+
                 <li><a href="/bespoke/public/add/category"><img src="http://3.7.112.78/bespoke/public/sidebaricon/category.png" alt="" style="max-width: 20px;margin-right:5px;">Category</a></li>
                 <li><a href="/bespoke/public/add/subcategory"><img src="http://3.7.112.78/bespoke/public/sidebaricon/subcategory.png" alt="" style="max-width: 20px;margin-right:5px;">Sub Category</a></li>
                 <li><a href="/bespoke/public/banners/create"><img src="http://3.7.112.78/bespoke/public/sidebaricon/appbanner.png" alt="" style="max-width: 20px;margin-right:5px;">App Banner</a></li>

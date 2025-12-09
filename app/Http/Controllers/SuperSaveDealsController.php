@@ -103,4 +103,7 @@ class SuperSaveDealsController extends Controller
         $supersaverdealsdestroy->save();
         return back();
     }
+
+
+    
 }

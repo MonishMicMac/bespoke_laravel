@@ -9,14 +9,13 @@ use App\Models\VendorLogin;
 use App\Models\UserLogin;
 use App\Models\DesignerWishlist;
 use App\Models\UserCart;
-
-
 use App\Models\ShopWishlist;
 use App\Models\DesignerSpecialities;
 use App\Models\UserFavourites;
 use App\Models\SaleOrder;
 
-
+use App\Models\Subcategory;
+use App\Models\Category;
 use App\Models\Product;
 
 use Illuminate\Http\Request;
@@ -154,181 +153,103 @@ class VendorController extends Controller
 
     public function update(Request $request, $id)
     {
-
-        // Find the vendor by ID
         $vendor = VendorLogin::find($id);
 
-        // Check if the vendor exists
         if (!$vendor) {
             return response()->json(['message' => 'Vendor not found'], 404);
         }
 
-        // Initialize validation rules
-        $validationRules = [];
+        // Validation rules only for fields provided
+        $validationRules = [
+            'email'      => 'sometimes|email|unique:vendor_login,email,' . $id,
+            'password'   => 'sometimes|string|min:8',   // No hashing
+            'mobile_no'  => 'sometimes|string|max:15|unique:vendor_login,mobile_no,' . $id,
+            'img_path'   => 'sometimes|string',
+            'specialists' => 'sometimes|array',
+        ];
 
-        // If 'email' is provided, validate it
-        if ($request->has('email')) {
-            $validationRules['email'] = 'required|email|unique:vendor_login,email,' . $id; // Ignore current email
-        }
-
-        // If 'password' is provided, validate it
-        if ($request->has('password')) {
-            $validationRules['password'] = 'required|string|min:8';
-        }
-
-        // If 'mobile' is provided, validate it
-        if ($request->has('mobile_no')) {
-            $validationRules['mobile_no'] = 'required|string|max:15|unique:vendor_login,mobile_no,' . $id; // Ignore current mobile
-        }
-
-        // Perform validation
         $validator = Validator::make($request->all(), $validationRules);
 
-        // Check if validation fails
         if ($validator->fails()) {
             return response()->json([
-                'status' => 'false',
+                'status' => false,
                 'message' => 'Validation failed',
                 'errors' => $validator->errors()
-            ]);
+            ], 422);
         }
 
-        // If 'email' is provided, update it
-        if ($request->has('email')) {
-            $vendor->email = $request->email;
-        }
+        // Only update fields that exist
+        $fields = [
+            'email',
+            'username',
+            'mobile_no',
+            'shop_name',
+            'gst_no',
+            'pan_no',
+            'address',
+            'pincode',
+            'approval_status',
+            'is_customization',
+            'in_designer',
+            'description'
+        ];
 
-        // If 'image_path' is provided, update it
-        if ($request->has('img_path')) {
-            // Decode Base64 image
-            $base64Image = $request->img_path;
-
-            // Remove the Base64 header if it exists (e.g., "data:image/png;base64,") and decode the data
-            $base64Image = preg_replace('#^data:image/\w+;base64,#i', '', $base64Image);
-
-            // Check if base64Image is not empty after removal of the header
-            if (!empty($base64Image)) {
-                $imageData = base64_decode($base64Image, true); // Ensure strict decoding
-
-                // Check if the decoding was successful
-                if ($imageData === false) {
-                    // Handle decoding failure
-                    return response()->json(['error' => 'Base64 decoding failed'], 400);
-                }
-
-                // Generate a unique filename for the image
-                $filename = 'images/' . uniqid() . '.png';
-
-                // Define the full path to save the image in the 'public/images' directory
-                $filePath = public_path($filename);
-
-                // Store the decoded image in the 'public/images' directory
-                if (file_put_contents($filePath, $imageData) === false) {
-                    // Handle file writing failure
-                    return response()->json(['error' => 'Failed to save image'], 500);
-                }
-
-                // Update the vendor's image path to the relative path
-                $vendor->img_path = $filename; // Save only the relative path to store in the database
-
-                // Optionally, save the vendor record
-                $vendor->save();
-            } else {
-                // Handle invalid Base64 image format
-                return response()->json(['error' => 'Invalid base64 string']);
+        foreach ($fields as $field) {
+            if ($request->has($field)) {
+                $vendor->$field = $request->$field;
             }
         }
 
-        // If 'password' is provided, hash and update it
+        // PASSWORD UPDATE (plain text)
         if ($request->has('password')) {
             $vendor->password = $request->password;
         }
 
-        // If 'username' is provided, update it
-        if ($request->has('username')) {
-            $vendor->username = $request->username;
+        // Base64 IMAGE update
+        if ($request->has('img_path')) {
+
+            $base64 = preg_replace('#^data:image/\w+;base64,#i', '', $request->img_path);
+            $decoded = base64_decode($base64);
+
+            if (!$decoded) {
+                return response()->json(['error' => 'Invalid base64 image'], 400);
+            }
+
+            $filename = 'images/' . uniqid() . '.png';
+            file_put_contents(public_path($filename), $decoded);
+
+            $vendor->img_path = $filename;
         }
 
-        // If 'mobile_no' is provided, update it
-        if ($request->has('mobile_no')) {
-            $vendor->mobile_no = $request->mobile_no;
-        }
-
-        // If 'shop_name' is provided, update it
-        if ($request->has('shop_name')) {
-            $vendor->shop_name = $request->shop_name;
-        }
-
-        // If 'gst_no' is provided, update it
-        if ($request->has('gst_no')) {
-            $vendor->gst_no = $request->gst_no;
-        }
-
-        // If 'pan_no' is provided, update it
-        if ($request->has('pan_no')) {
-            $vendor->pan_no = $request->pan_no;
-        }
-
-        // If 'address' is provided, update it
-        if ($request->has('address')) {
-            $vendor->address = $request->address;
-        }
-
-        // If 'pincode' is provided, update it
-        if ($request->has('pincode')) {
-            $vendor->pincode = $request->pincode;
-        }
-
-        // If 'approval_status' is provided, update it
-        if ($request->has('approval_status')) {
-            $vendor->approval_status = $request->approval_status;
-        }
-
-        // If 'is_customization' is provided, update it
-        if ($request->has('is_customization')) {
-            $vendor->is_customization = $request->is_customization;
-        }
-
-        // If 'in_designer' is provided, update it
-        if ($request->has('in_designer')) {
-            $vendor->in_designer = $request->in_designer;
-        }
-
-        // If 'description' is provided, update it
-        if ($request->has('description')) {
-            $vendor->description = $request->description;
-        }
-
-        // Save the updated vendor
         $vendor->save();
 
-
+        // Specialities update
         if ($request->has('specialists')) {
-            $specialists = $request->specialists; // Expecting an array of specialist names or IDs
 
-
-            // Remove existing entries for this vendor
             DesignerSpecialities::where('vendor_id', $vendor->id)->delete();
 
-            foreach ($specialists as $specialist) {
+            foreach ($request->specialists as $spec) {
                 DesignerSpecialities::create([
                     'vendor_id' => $vendor->id,
-                    'speciality_name' => $specialist, // Adjust according to your table structure
+                    'speciality_name' => $spec
                 ]);
             }
         }
 
-
-        return response()->json(['message' => 'Vendor updated successfully', 'data' => $vendor], 200);
+        return response()->json([
+            'message' => 'Vendor updated successfully',
+            'data' => $vendor
+        ]);
     }
+
 
     public function login(Request $request)
     {
-
-        $request->validate([
+        $validator = Validator::make($request->all(), [
             'email' => 'required|email',
             'password' => 'required|string',
         ]);
+
 
         // Find the vendor by email
         $vendor = VendorLogin::where('email', $request->email)->where('password', $request->password)->first();
@@ -502,111 +423,432 @@ class VendorController extends Controller
     }
 
     public function shopProductList(Request $request)
-{
-    // Validate shop_id
-    if (!$request->has('shop_id')) {
+    {
+        // Validate shop_id
+        if (!$request->has('shop_id')) {
+            return response()->json([
+                'status' => 'false',
+                'message' => 'Shop ID is required.',
+                'data' => []
+            ]);
+        }
+
+        $shop_id = $request->shop_id;
+        $user_id = $request->user_id ?? null; // Optional user ID
+
+        // Check if shop exists
+        $shop = VendorLogin::select('id', 'shop_name', 'img_path', 'is_customization', 'title', 'rating')
+            ->where('id', $shop_id)
+            ->where('action', '0')
+            ->where('vendor_type', '1')
+            ->where('approval_status', '1')
+            ->first();
+
+        if (!$shop) {
+            return response()->json([
+                'status' => 'false',
+                'message' => 'No Shop found.',
+                'data' => []
+            ]);
+        }
+
+        // Base URL for images
+        $baseImageUrl = "http://3.7.112.78/bespoke/public/";
+
+        // Prepend base URL to the shop image path
+        $shop->img_path = $shop->img_path ? $baseImageUrl . $shop->img_path : null;
+
+        // Fetch products of the shop with join to get category and subcategory names
+        $products = Product::select(
+            'products.id',
+            'products.product_name',
+            'products.actual_price',
+            'products.offer_price',
+            'products.main_image',
+            'categories.name as category_name',
+            'subcategories.name as subcategory_name',
+            'rating'
+        )
+            ->join('categories', 'products.category', '=', 'categories.id')  // Join with categories
+            ->join('subcategories', 'products.subcategory', '=', 'subcategories.id')  // Join with subcategories
+            ->where('products.vendor_id', $shop_id)
+            ->where('products.action', '0') // Ensure the product is active
+            ->get();
+
+        // Add "bestseller" attribute based on sale orders
+        $products->transform(function ($product) {
+            // Check if the product exists in the sale_order table (bestseller)
+            $product->bestseller = SaleOrder::where('product_id', $product->id)
+                ->where('action', '0')  // Ensure the sale order is active
+                ->exists();
+
+            return $product;
+        });
+
+        // Get user's favorite product IDs if user_id is provided
+        $favoriteProductIds = [];
+        $cartProductIds = [];
+
+        if ($user_id) {
+            // Fetch favorite products
+            $favoriteProductIds = UserFavourites::where('user_id', $user_id)
+                ->where('action', '0') // Ensure it's active
+                ->pluck('product_id')
+                ->toArray();
+
+            // Fetch products in the user's cart
+            $cartProductIds = UserCart::where('user_id', $user_id)
+                ->where('action', '0') // Ensure it's active
+                ->pluck('product_id')
+                ->toArray();
+        }
+
+        // Process products
+        $products->transform(function ($product) use ($baseImageUrl, $favoriteProductIds, $cartProductIds) {
+            // Prepend base URL to the product image path
+            $product->main_image = $product->main_image ? $baseImageUrl . $product->main_image : null;
+
+            // Calculate discount percentage
+            $product->discount_percentage = $product->actual_price > 0
+                ? round((($product->actual_price - $product->offer_price) / $product->actual_price) * 100)
+                : 0;
+
+            // Check if the product is in the user's wishlist
+            $product->wishlist = in_array($product->id, $favoriteProductIds);
+
+            // Check if the product is in the user's cart
+            $product->iscarted = in_array($product->id, $cartProductIds);
+
+            return $product;
+        });
+
+        $shop->products = $products;
         return response()->json([
-            'status' => 'false',
-            'message' => 'Shop ID is required.',
-            'data' => []
+            'status' => 'true',
+            'message' => 'Data retrieved successfully.',
+            'shop' => $shop,
         ]);
     }
 
-    $shop_id = $request->shop_id;
-    $user_id = $request->user_id ?? null; // Optional user ID
 
-    // Check if shop exists
-    $shop = VendorLogin::select('id', 'shop_name', 'img_path', 'is_customization', 'title', 'rating')
-        ->where('id', $shop_id)
-        ->where('action', '0')
-        ->where('vendor_type', '1')
-        ->where('approval_status', '1')
-        ->first();
+    public function getVendorCartItems(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'vendor_id' => 'required|integer|exists:vendor_login,id',
+        ]);
 
-    if (!$shop) {
+        if ($validator->fails()) {
+            return response()->json([
+                'status'  => 'false',
+                'message' => $validator->errors()->first(),
+            ], 422);
+        }
+
+        try {
+            // Fetch items filtered by vendor_id
+            $cartItems = UserCart::where('vendor_id', $request->vendor_id)
+                ->where('action', '!=', '1') // Only active items
+                ->with([
+                    'user', // Eager load Customer (UserLogin)
+                    'priceRelation.product',
+                    'priceRelation.material.masterMaterial'
+                ])
+                ->orderBy('c_date', 'desc') // Latest first
+                ->get();
+
+            if ($cartItems->isEmpty()) {
+                return response()->json([
+                    'status'  => "false",
+                    'message' => 'No active cart items found for this vendor'
+                ], 200);
+            }
+
+            $data = $cartItems->map(function ($cart) {
+                $priceData = $cart->priceRelation;
+                if (!$priceData) return null;
+
+                $product  = $priceData->product;
+                $material = $priceData->material;
+                $customer = $cart->user; // From the new relationship
+
+                return [
+                    'cart_id'        => $cart->id,
+                    'customer_name'  => optional($customer)->username ?? 'Guest/Unknown', // Adjust 'username' to your actual User column
+                    'customer_phone' => optional($customer)->phone_no ?? '', // Optional: Adjust column name
+
+                    'product_name'   => optional($product)->product_name,
+                    'image'          => "http://3.7.112.78/bespoke/public" . optional($product)->main_image,
+
+                    'qty'            => $cart->cart_qty,
+                    'size'           => $priceData->size,
+                    'material_name'  => optional($material)->materail_name, // Accessor spelling
+
+                    'unit_price'     => $priceData->discount_price,
+                    'total_price'    => $priceData->discount_price * $cart->cart_qty,
+
+                    'added_date'     => $cart->c_date,
+                ];
+            })->filter()->values();
+
+            return response()->json([
+                'status'  => "true",
+                'message' => 'Vendor cart items retrieved',
+                'data'    => $data
+            ], 200);
+        } catch (\Exception $e) {
+            return response()->json([
+                'status'  => 'false',
+                'message' => 'Error fetching data',
+                'error'   => $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    public function getCartMetrics(Request $request)
+    {
+        // 1. Validate Vendor ID
+        $validator = Validator::make($request->all(), [
+            'vendor_id' => 'required|integer|exists:vendor_login,id',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status'  => 'false',
+                'message' => $validator->errors()->first(),
+            ], 422);
+        }
+
+        try {
+            // 2. Fetch active cart items for this vendor
+            // We eagerly load the product price and product details to avoid N+1 queries
+            $cartItems = UserCart::where('vendor_id', $request->vendor_id)
+                ->where('action', '!=', '1') // Only active items
+                ->with(['priceRelation.product'])
+                ->get();
+
+            if ($cartItems->isEmpty()) {
+                return response()->json([
+                    'status'  => "false",
+                    'message' => 'No data found for this vendor'
+                ], 200);
+            }
+
+            // 3. Grouping Logic (Category -> Subcategory)
+            // We use a temporary array to accumulate sums
+            $matrix = [];
+
+            foreach ($cartItems as $item) {
+                $priceData = $item->priceRelation;
+
+                // Skip if product/price data is missing (deleted)
+                if (!$priceData || !$priceData->product) continue;
+
+                $product = $priceData->product;
+                $catId   = $product->category;
+                $subId   = $product->subcategory;
+
+                // Calculate Line Total (Price * Qty)
+                $amount = $priceData->actual_price * $item->cart_qty;
+
+                // Initialize Array Keys if they don't exist
+                if (!isset($matrix[$catId])) {
+                    $matrix[$catId] = [
+                        'total_amount' => 0,
+                        'subcategories' => []
+                    ];
+                }
+
+                if (!isset($matrix[$catId]['subcategories'][$subId])) {
+                    $matrix[$catId]['subcategories'][$subId] = [
+                        'amount' => 0,
+                        'qty_count' => 0
+                    ];
+                }
+
+                // Accumulate Data
+                $matrix[$catId]['total_amount'] += $amount;
+                $matrix[$catId]['subcategories'][$subId]['amount'] += $amount;
+                $matrix[$catId]['subcategories'][$subId]['qty_count'] += $item->cart_qty;
+            }
+
+            // 4. Formatting the Output (Fetching Names)
+            $finalReport = [];
+
+            foreach ($matrix as $catId => $catData) {
+
+                // Fetch Category Name
+                $category = Category::find($catId);
+                $catName  = $category ? $category->name : 'Unknown Category';
+
+                $formattedSubcats = [];
+
+                foreach ($catData['subcategories'] as $subId => $subData) {
+                    // Fetch Subcategory Name
+                    $subcategory = Subcategory::find($subId);
+                    $subName     = $subcategory ? $subcategory->name : 'Unknown Subcategory';
+
+                    $formattedSubcats[] = [
+                        'subcategory_name' => $subName,
+                        'total_qty'        => $subData['qty_count'],
+                        'total_amount'     => number_format($subData['amount'], 2, '.', '')
+                    ];
+                }
+
+                $finalReport[] = [
+                    'category_name' => $catName,
+                    'category_total_amount' => number_format($catData['total_amount'], 2, '.', ''),
+                    'subcategories' => $formattedSubcats
+                ];
+            }
+
+            return response()->json([
+                'status' => "true",
+                'message' => 'Cart metrics generated successfully',
+                'data' => $finalReport
+            ], 200);
+        } catch (\Exception $e) {
+            return response()->json([
+                'status'  => 'false',
+                'message' => 'Error generating metrics',
+                'error'   => $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    public function vendorList(Request $request)
+    {
+        $query = VendorLogin::query();
+
+        // Filter: vendor_type
+        if ($request->has('vendor_type')) {
+            $query->where('vendor_type', $request->vendor_type);
+        }
+
+        // Filter: approval_status
+        if ($request->has('approval_status')) {
+            $query->where('approval_status', $request->approval_status);
+        }
+
+        // Filter: is_banned
+        if ($request->filled('is_banned')) {
+            $query->where('is_banned', (string)$request->is_banned);
+        }
+
+
+        //Filter: banned_remarks (search filter optional)
+        // if ($request->has('banned_remarks')) {
+        //     $query->where('banned_remarks', 'LIKE', '%' . $request->banned_remarks . '%');
+        // }
+
+        // Date Range: from + to
+        if ($request->from_date && $request->to_date) {
+            $from = date('Y-m-d 00:00:00', strtotime($request->from_date));
+            $to   = date('Y-m-d 23:59:59', strtotime($request->to_date));
+            $query->whereBetween('created_at', [$from, $to]);
+        }
+
+        // Only from_date
+        if ($request->from_date && !$request->to_date) {
+            $from = date('Y-m-d 00:00:00', strtotime($request->from_date));
+            $query->where('created_at', '>=', $from);
+        }
+
+        // Only to_date
+        if (!$request->from_date && $request->to_date) {
+            $to = date('Y-m-d 23:59:59', strtotime($request->to_date));
+            $query->where('created_at', '<=', $to);
+        }
+
+        // Pagination
+        $vendors = $query->orderBy('id', 'desc')->paginate(10);
+
+        // Format Response 
+        $vendors->getCollection()->transform(function ($vendor) {
+            return [
+                'id' => $vendor->id,
+                'shop_name' => $vendor->shop_name,
+                'username' => $vendor->username,
+                'mobile_no' => $vendor->mobile_no,
+                'email' => $vendor->email,
+                'img_path' => $vendor->img_path,
+                'approval_status' => $vendor->approval_status,
+                'is_banned' => $vendor->is_banned,
+                'banned_remarks' => $vendor->banned_remarks,
+            ];
+        });
+
         return response()->json([
-            'status' => 'false',
-            'message' => 'No Shop found.',
-            'data' => []
+            'status' => true,
+            'message' => 'Vendor list fetched successfully',
+            'data' => $vendors
         ]);
     }
 
-    // Base URL for images
-    $baseImageUrl = "http://3.7.112.78/bespoke/public/";
+    public function vendorDetails($id)
+    {
+        // Fetch vendor
+        $vendor = VendorLogin::find($id);
 
-    // Prepend base URL to the shop image path
-    $shop->img_path = $shop->img_path ? $baseImageUrl . $shop->img_path : null;
+        if (!$vendor) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Vendor not found'
+            ], 404);
+        }
 
-    // Fetch products of the shop with join to get category and subcategory names
-    $products = Product::select(
-        'products.id',
-        'products.product_name',
-        'products.actual_price',
-        'products.offer_price',
-        'products.main_image',
-        'categories.name as category_name',
-        'subcategories.name as subcategory_name',
-        'rating'
-    )
-        ->join('categories', 'products.category', '=', 'categories.id')  // Join with categories
-        ->join('subcategories', 'products.subcategory', '=', 'subcategories.id')  // Join with subcategories
-        ->where('products.vendor_id', $shop_id)
-        ->where('products.action', '0') // Ensure the product is active
-        ->get();
+        // Format response (all fields)
+        $data = [
+            'id' => $vendor->id,
+            'shop_name' => $vendor->shop_name,
+            'username' => $vendor->username,
+            'mobile_no' => $vendor->mobile_no,
+            'email' => $vendor->email,
+            'img_path' => $vendor->img_path,
+            'address' => $vendor->address,
+            'pincode' => $vendor->pincode,
+            'vendor_type' => $vendor->vendor_type,
+            'gst_no' => $vendor->gst_no,
+            'pan_no' => $vendor->pan_no,
+            'approval_status' => $vendor->approval_status,
+            'is_customization' => $vendor->is_customization,
+            'c_date' => $vendor->c_date,
+            'password' => $vendor->password,
+            'genders' => $vendor->genders,
+            'in_designer' => $vendor->in_designer,
+            'description' => $vendor->description,
+            'title' => $vendor->title,
+            'rating' => $vendor->rating,
+            'fcm' => $vendor->fcm,
+            'decline_remarks' => $vendor->decline_remarks,
+            'created_at' => $vendor->created_at,
+            'updated_at' => $vendor->updated_at,
+            'action' => $vendor->action,
+        ];
 
-    // Add "bestseller" attribute based on sale orders
-    $products->transform(function ($product) {
-        // Check if the product exists in the sale_order table (bestseller)
-        $product->bestseller = SaleOrder::where('product_id', $product->id)
-            ->where('action', '0')  // Ensure the sale order is active
-            ->exists();
-
-        return $product;
-    });
-
-    // Get user's favorite product IDs if user_id is provided
-    $favoriteProductIds = [];
-    $cartProductIds = [];
-
-    if ($user_id) {
-        // Fetch favorite products
-        $favoriteProductIds = UserFavourites::where('user_id', $user_id)
-            ->where('action', '0') // Ensure it's active
-            ->pluck('product_id')
-            ->toArray();
-
-        // Fetch products in the user's cart
-        $cartProductIds = UserCart::where('user_id', $user_id)
-            ->where('action', '0') // Ensure it's active
-            ->pluck('product_id')
-            ->toArray();
+        return response()->json([
+            'status' => true,
+            'message' => 'Vendor details fetched successfully',
+            'data' => $data
+        ]);
     }
 
-    // Process products
-    $products->transform(function ($product) use ($baseImageUrl, $favoriteProductIds, $cartProductIds) {
-        // Prepend base URL to the product image path
-        $product->main_image = $product->main_image ? $baseImageUrl . $product->main_image : null;
+    public function bulkApprovalUpdate(Request $request)
+    {
+        // Validate input
+        $request->validate([
+            'vendor_ids' => 'required|array',
+            'vendor_ids.*' => 'integer|exists:vendor_login,id',
+            'approval_status' => 'required|in:0,1,2'
+        ]);
+        $approvalStatus = (string)$request->approval_status;
+        // Update in single query
+        VendorLogin::whereIn('id', $request->vendor_ids)
+            ->update(['approval_status' => $approvalStatus]);
 
-        // Calculate discount percentage
-        $product->discount_percentage = $product->actual_price > 0
-            ? round((($product->actual_price - $product->offer_price) / $product->actual_price) * 100)
-            : 0;
-
-        // Check if the product is in the user's wishlist
-        $product->wishlist = in_array($product->id, $favoriteProductIds);
-
-        // Check if the product is in the user's cart
-        $product->iscarted = in_array($product->id, $cartProductIds);
-
-        return $product;
-    });
-
-    $shop->products = $products;
-    return response()->json([
-        'status' => 'true',
-        'message' => 'Data retrieved successfully.',
-        'shop' => $shop,
-    ]);
-}
-
+        return response()->json([
+            'status' => true,
+            'message' => 'Vendor approval status updated successfully',
+            'updated_ids' => $request->vendor_ids
+        ]);
+    }
 }

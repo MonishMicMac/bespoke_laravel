@@ -30,6 +30,8 @@ class UserLogin extends Model
         'fcm',
         'c_date',
         'action',
+        'is_banned',
+        'banned_remarks',
         'img_path'
     ];
 

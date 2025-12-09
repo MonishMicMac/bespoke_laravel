@@ -24,6 +24,8 @@ class VendorLogin extends Model
         'approval_status',
         'is_customization',
         'c_date',
+        'is_banned',
+        'banned_remarks',
         'type',
         'password',
         'genders',

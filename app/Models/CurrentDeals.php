@@ -9,4 +9,6 @@ class CurrentDeals extends Model
 {
     use HasFactory;
 
+    protected $fillable = ['type', 'name', 'product_id', 'action'];
+    
 }

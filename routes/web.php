@@ -15,6 +15,7 @@ use App\Http\Controllers\WomenWearController;
 use App\Http\Controllers\ProductController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\CommissionController;
+use App\Http\Controllers\MeasurementController;
 
 
 use Illuminate\Support\Facades\Route;
@@ -62,7 +63,7 @@ Route::middleware(['admin'])->group(function () {
 
     // Soft delete a subcategory
     Route::delete('/subcategories/{subcategory}', [SubCatController::class, 'destroy'])->name('subcategories.destroy');
-
+Route::get('/subcategories/data', [SubCatController::class, 'data'])->name('subcategories.data');
 
     Route::get('/banners/create', [AppBannerController::class, 'create'])->name('banners.create');
     Route::post('/banners/store', [AppBannerController::class, 'store'])->name('banners.store');
@@ -157,4 +158,12 @@ Route::middleware(['admin'])->group(function () {
     Route::post('/update-order-status', [OrderController::class, 'updateOrderStatus']);
 
     Route::post('/update-order-status-order-table', [OrderController::class, 'updateOrderStatusInOrder']);
+
+
+Route::get('/measurements', [MeasurementController::class, 'index'])->name('measurements.index');
+Route::post('/measurements', [MeasurementController::class, 'store'])->name('measurements.store');
+Route::get('/measurements/{measurement}/edit', [MeasurementController::class, 'edit'])->name('measurements.edit');
+Route::put('/measurements/{measurement}', [MeasurementController::class, 'update'])->name('measurements.update');
+Route::delete('/measurements/{measurement}', [MeasurementController::class, 'destroy'])->name('measurements.destroy');
+Route::get('/measurements/data', [MeasurementController::class, 'data'])->name('measurements.data');
 });

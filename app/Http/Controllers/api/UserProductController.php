@@ -10,6 +10,7 @@ use App\Models\UserFavourites;
 use App\Models\Category;
 use App\Models\Subcategory;
 use App\Models\VendorLogin;
+use App\Models\ProductPrice;
 
 
 use DB;
@@ -294,351 +295,404 @@ class UserProductController extends Controller
             'data' => $products
         ]);
     }
-    public function addcart(Request $request)
-    {
-        // Validate the request inputs
-        $validator = Validator::make($request->all(), [
-            'user_id' => 'required|integer|exists:user_login,id',
-            'product_id' => 'required|integer|exists:products,id',
-            'material_id' => 'nullable',
-            'qty' => 'required|integer|min:1',
-            'size' => 'required|string|max:5|exists:product_size_details,size,product_id,' . $request->product_id,
-            'addon_id' => 'nullable|string',
-        ]);
+public function addcart(Request $request)
+{
+    // 1. Validate: We primarily need user_id, price_id, and qty
+    $validator = Validator::make($request->all(), [
+        'user_id'  => 'required|integer|exists:user_login,id',
+        'price_id' => 'required|integer|exists:product_prices,id', // The Master Key
+        'qty'      => 'required|integer|min:1',
+        'addon_id' => 'nullable|string',
+    ]);
 
-        // Return validation errors if validation fails
-        if ($validator->fails()) {
-            return response()->json([
-                'status' => 'false',
-                'message' => $validator->errors()->first(),
-            ], 422);
+    if ($validator->fails()) {
+        return response()->json([
+            'status'  => 'false',
+            'message' => $validator->errors()->first(),
+        ], 422);
+    }
+
+    DB::beginTransaction();
+
+    try {
+        // 1. Fetch Price & Product Details to get Vendor ID
+        $priceDetails = ProductPrice::with('product')->find($request->price_id);
+        
+        if (!$priceDetails || !$priceDetails->product) {
+            return response()->json(['status' => 'false', 'message' => 'Invalid Product/Price ID'], 404);
         }
 
-        try {
-            // Check if the user already has the product in the cart with the specified size
-            $cartItem = UserCart::where('user_id', $request->user_id)
-                ->where('product_id', $request->product_id)
-                ->where('size', $request->size)
-                ->first();
+        // 2. Check/Update Cart Item
+        $cartItem = UserCart::where('user_id', $request->user_id)
+            ->where('price_id', $request->price_id)
+            ->first();
 
-            // If the product is already in the cart, update the quantity
-            if ($cartItem) {
-                $cartItem->cart_qty = $request->qty; // Increase the quantity
-                $cartItem->save();
-            } else {
-                // If the product is not in the cart, create a new cart entry
-                $cartItem = UserCart::create([
-                    'user_id' => $request->user_id,
-                    'product_id' => $request->product_id,
-                    'material_id' => $request->material_id,
-                    'size' => $request->size,
-                    'cart_qty' => $request->qty,
+
+         
+        if ($cartItem) {
+            $cartItem->cart_qty = $request->qty;
+            $cartItem->save();
+        } else {
+            $cartItem = UserCart::create([
+                'user_id'   => $request->user_id,
+                'price_id'  => $request->price_id,
+                'vendor_id' => $priceDetails->product->vendor_id, // ✅ STORE VENDOR ID
+                'cart_qty'  => $request->qty,
+                'action'    => '0',
+                'c_date'    => now(),
+            ]);
+        }
+
+        // 3. Handle Addons
+        if ($request->filled('addon_id')) {
+            CartAddon::where('cart_id', $cartItem->id)->delete();
+            $addonIds = explode(',', $request->addon_id);
+            foreach ($addonIds as $addonId) {
+                CartAddon::create([
+                    'cart_id'   => $cartItem->id,
+                    'add_on_id' => $addonId,
+                    'action'    => '0'
                 ]);
             }
+        }
 
-            if ($request->filled('addon_id')) {
+        DB::commit();
+
+        // ---------------------------------------------------------
+        // 4. Generate Response
+        // ---------------------------------------------------------
+        $user_id = $request->user_id;
+
+        $cartItems = UserCart::where('user_id', $user_id)
+            ->with([
+                'priceRelation.product.images', 
+                // ✅ UPDATE: Eager load the MasterMaterial so the name is available
+                'priceRelation.material.masterMaterial', 
+                'cartAddons.productAddon'
+            ])
+            ->get();
+
+        $formattedCart = $cartItems->map(function ($cart) use ($user_id) {
+            
+            $priceData = $cart->priceRelation;
+            if (!$priceData) return null; 
+
+            $product  = $priceData->product;
+            $material = $priceData->material; // This is the ProductMaterial model
+
+            $vendor_details = VendorLogin::find($product->vendor_id);
+            $category       = Category::find($product->category);
+            $subcategory    = Subcategory::find($product->subcategory);
+            
+            $is_favorite = UserFavourites::where('product_id', $product->id)
+                ->where('user_id', $user_id)
+                ->exists();
+
+            return [
+                'cart_id'       => $cart->id,
+                'price_id'      => $cart->price_id,
+                
+                'product_id'    => $product->id,
+                'product_name'  => $product->product_name,
+                'image'         => "http://3.7.112.78/bespoke/public" . $product->main_image,
+                
+                'vendor_name'   => optional($vendor_details)->username,
+                'vendor_id'     => (string) optional($vendor_details)->id,
+                'vendor_image'  => optional($vendor_details)->img_path ? "http://3.7.112.78/bespoke/public/" . $vendor_details->img_path : null,
+
+                'cart_qty'      => $cart->cart_qty,
+                'size'          => $priceData->size, 
+                
+                'actual_price'  => $priceData->actual_price,
+                'offer_price'   => $priceData->discount_price,
+
+                'rating'        => $product->rating ?? 0,
+                'is_customizable' => (bool) $product->is_customizable,
+                'category'      => optional($category)->name,
+                'sub_category'  => optional($subcategory)->name,
+                'isWishlisted'  => $is_favorite,
+
+                // ✅ FIXED MATERIAL SECTION
+                'material' => [
+                    'material_id'    => optional($material)->id,
+                    
+                    // We use 'materail_name' here because that is how it is spelled in your ProductMaterial model's accessor
+                    'material_name'  => optional($material)->materail_name, 
+                    
+                    'material_price' => optional($material)->one_meter_price,
+                    'material_image' => optional($material)->img_path ? "http://3.7.112.78/bespoke/public" . $material->img_path : null
+                ],
+
+                'addons' => $cart->cartAddons->map(function ($addon) {
+                    return [
+                        'addon_id'     => $addon->add_on_id,
+                        'addon_name'   => optional($addon->productAddon)->name,
+                        'addon_amount' => optional($addon->productAddon)->amount
+                    ];
+                })->filter()
+            ];
+        })->filter()->values();
+
+        return response()->json([
+            'status'  => 'true',
+            'message' => 'Product added to cart successfully',
+            'data'    => $formattedCart,
+        ], 200);
+
+    } catch (\Exception $e) {
+        DB::rollBack();
+        return response()->json([
+            'status'  => 'false',
+            'message' => 'Failed to add product to cart',
+            'error'   => $e->getMessage(),
+        ], 500);
+    }
+}
 
 
-                // Split the comma-separated addon_id string into an array
-                $addonIds = explode(',', $request->addon_id);
+public function editCart(Request $request)
+{
+    // 1. Validate inputs
+    $validator = Validator::make($request->all(), [
+        'user_id'   => 'required|integer|exists:user_login,id',
+        'cart_id'   => 'required|integer|exists:user_cart_items,id',
+        'price_id'  => 'required|integer|exists:product_prices,id', // ✅ Directly changing Price ID
+        'qty'       => 'required|integer|min:1',
+        'addon_id'  => 'nullable|string', // "1,2,3" format
+    ]);
 
-                // Loop through each addon_id and add it to the CartAddon table
-                foreach ($addonIds as $addonId) {
-                    // Ensure the addon_id is valid (you can add validation if needed)
-                    CartAddon::updateOrCreate(
-                        [
-                            'cart_id' => $cartItem->id,
-                            'add_on_id' => $addonId,
-                        ]
-                    );
+    if ($validator->fails()) {
+        return response()->json([
+            'status'  => 'false',
+            'message' => $validator->errors()->first(),
+        ], 422);
+    }
+
+    DB::beginTransaction();
+
+    try {
+        // 2. Find the existing cart item
+        // ✅ UPDATE: Added 'with('priceRelation')' to get current Product ID
+        $cartItem = UserCart::with('priceRelation')->where('id', $request->cart_id)
+            ->where('user_id', $request->user_id)
+            ->first();
+
+        if (!$cartItem) {
+            return response()->json(['status' => 'false', 'message' => 'Cart item not found'], 404);
+        }
+
+        // ---------------------------------------------------
+        // 3. Handle Price ID Change (Merge Check)
+        // ---------------------------------------------------
+        if ($cartItem->price_id != $request->price_id) {
+            
+            // ✅ NEW VALIDATION: Check if New Price ID belongs to the SAME Product
+            $newPriceVariant = ProductPrice::find($request->price_id);
+
+            if (!$newPriceVariant) {
+                return response()->json(['status' => 'false', 'message' => 'Invalid Price ID selected'], 400);
+            }
+
+            // Compare Old Product ID vs New Product ID
+            if ($cartItem->priceRelation->product_id != $newPriceVariant->product_id) {
+                return response()->json([
+                    'status' => 'false', 
+                    'message' => 'Invalid selection. You cannot change the product, only the variant (size/material).'
+                ], 400);
+            }
+            
+            // Check if the NEW price_id already exists in the cart (excluding current item)
+            $existingDuplicate = UserCart::where('user_id', $request->user_id)
+                ->where('price_id', $request->price_id)
+                ->where('id', '!=', $cartItem->id)
+                ->first();
+
+            if ($existingDuplicate) {
+                // MERGE: The user is switching to a variant they already have in the cart.
+                // Update the duplicate's quantity and delete the current row.
+                $existingDuplicate->cart_qty += $request->qty;
+                $existingDuplicate->save();
+                
+                // We perform the addon update on the *duplicate* (the surviving item)
+                $cartItem->delete(); 
+                $cartItem = $existingDuplicate; // Switch reference to the surviving item
+            } else {
+                // NO DUPLICATE: Just update the price_id
+                $cartItem->price_id = $request->price_id;
+                
+                // Safety update for vendor_id (using the already fetched variable)
+                if ($newPriceVariant->product) {
+                    $cartItem->vendor_id = $newPriceVariant->product->vendor_id;
                 }
             }
-            $user_id = $request->user_id;
-
-            $cartItems = UserCart::where('user_id', $user_id)
-                ->with([
-                    'material:id,material_name,price,img_path', // Get material details
-                    'product' => function ($query) {
-                        $query->select('id', 'product_name', 'main_image', 'rating', 'actual_price', 'offer_price', 'is_customizable', 'category', 'subcategory', 'vendor_id')
-                            ->with([
-                                'images:id,product_id,image_url' // ✅ Fetch all product images
-                            ]);
-                    },
-                    'cartAddons.productAddon:id,name,amount,action' // Get active add-on details
-                ])
-                ->select('id', 'product_id', 'material_id', 'cart_qty', 'size')
-                ->get();
-
-
-            $formattedCart = $cartItems->map(function ($cart) use ($user_id) {
-                $product = $cart->product;
-                $material = $cart->material;
-
-                $vendor_id = $product->vendor_id;
-                $vendor_details = VendorLogin::where('id', $vendor_id)->first();
-
-
-                // ✅ Fetch Category & Subcategory using product's category ID
-                $category = Category::where('id', optional($product)->category)->first();
-                $subcategory = Subcategory::where('id', optional($product)->subcategory)->first();
-
-                // ✅ Check if product is in user's favorites
-                $is_favorite = UserFavourites::where('product_id', optional($product)->id)
-                    ->where('user_id', $user_id)
-                    ->exists(); // This returns true or false
-
-                return [
-                    'cart_id' => $cart->id,
-                    'product_id' => optional($product)->id,
-
-                    'vendor_name' => $vendor_details->username,
-                    'vendor_id' => "" . $vendor_details->id,
-                    'vendor_image' => "http://3.7.112.78/bespoke/public/" . $vendor_details->img_path,
-
-
-                    'product_name' => optional($product)->product_name,
-                    'image' => "http://3.7.112.78/bespoke/public" . optional($product)->main_image,
-                    'all_images' => optional($product)->images->map(function ($image) {
-                        return "http://3.7.112.78/bespoke/public" . $image->image_url;
-                    }),
-                    'cart_qty' => $cart->cart_qty,
-                    'size' => $cart->size,
-                    'rating' => optional($product)->rating ?? 0,
-                    'actual_price' => optional($product)->actual_price,
-                    'offer_price' => optional($product)->offer_price,
-                    'is_customizable' => optional($product)->is_customizable ? true : false,
-
-                    'category' => optional($category)->name,
-                    'sub_category' => optional($subcategory)->name,
-                    'isWishlisted' => $is_favorite, // ✅ Added this to show if the product is in favorites
-                    'material' => [
-                        'material_id' => optional($material)->id,
-                        'material_name' => optional($material)->material_name,
-                        'material_price' => optional($material)->price,
-                        'material_image' => "http://3.7.112.78/bespoke/public" . optional($material)->img_path
-                    ],
-                    'addons' => $cart->cartAddons->map(function ($addon) {
-                        return [
-                            'addon_id' => $addon->add_on_id,
-                            'addon_name' => optional($addon->productAddon)->name,
-                            'addon_amount' => optional($addon->productAddon)->amount
-                        ];
-                    })->filter()
-                ];
-            });
-            // Return success response with cart item details
-            return response()->json([
-                'status' => 'true',
-                'message' => 'Product added to cart successfully',
-                'data' => $formattedCart,
-            ], 200);
-        } catch (\Exception $e) {
-            // Handle any errors during the process
-            return response()->json([
-                'status' => 'false',
-                'message' => 'Failed to add product to cart',
-                'error' => $e->getMessage(),
-            ], 500);
         }
+
+        // ---------------------------------------------------
+        // 4. Update Quantity & Save
+        // ---------------------------------------------------
+        // Note: If we merged, $cartItem is now the 'existingDuplicate' with updated qty
+        // If we didn't merge, it's the original item with updated price_id.
+        // In case of merge, we already added qty above, but if we want to *force* the new qty from input:
+        // $cartItem->cart_qty = $request->qty; 
+        // However, standard merge adds. If you want to REPLACE qty, use:
+        $cartItem->cart_qty = $request->qty; 
+        $cartItem->save();
+
+        // ---------------------------------------------------
+        // 5. Handle Addons
+        // ---------------------------------------------------
+        if ($request->has('addon_id')) { 
+            // Clear old addons for this item
+            CartAddon::where('cart_id', $cartItem->id)->delete();
+
+            if ($request->filled('addon_id')) {
+                $addonIds = explode(',', $request->addon_id);
+                foreach ($addonIds as $addonId) {
+                    CartAddon::create([
+                        'cart_id'   => $cartItem->id,
+                        'add_on_id' => $addonId,
+                        'action'    => '0'
+                    ]);
+                }
+            }
+        }
+
+        DB::commit();
+
+        // ---------------------------------------------------------
+        // 6. Generate Response (Full Cart List - Same as addcart)
+        // ---------------------------------------------------------
+        $user_id = $request->user_id;
+
+        $cartItems = UserCart::where('user_id', $user_id)
+            ->with([
+                'priceRelation.product.images', 
+                'priceRelation.material.masterMaterial', 
+                'cartAddons.productAddon'
+            ])
+            ->get();
+
+        $formattedCart = $cartItems->map(function ($cart) use ($user_id) {
+            
+            $priceData = $cart->priceRelation;
+            if (!$priceData) return null; 
+
+            $product  = $priceData->product;
+            $material = $priceData->material; 
+
+            $vendor_details = VendorLogin::find($product->vendor_id);
+            $category       = Category::find($product->category);
+            $subcategory    = Subcategory::find($product->subcategory);
+            
+            $is_favorite = UserFavourites::where('product_id', $product->id)
+                ->where('user_id', $user_id)
+                ->exists();
+
+            return [
+                'cart_id'       => $cart->id,
+                'price_id'      => $cart->price_id,
+                
+                'product_id'    => $product->id,
+                'product_name'  => $product->product_name,
+                'image'         => "http://3.7.112.78/bespoke/public" . $product->main_image,
+                
+                'vendor_name'   => optional($vendor_details)->username,
+                'vendor_id'     => (string) optional($vendor_details)->id,
+                'vendor_image'  => optional($vendor_details)->img_path ? "http://3.7.112.78/bespoke/public/" . $vendor_details->img_path : null,
+
+                'cart_qty'      => $cart->cart_qty,
+                'size'          => $priceData->size, 
+                
+                'actual_price'  => $priceData->actual_price,
+                'offer_price'   => $priceData->discount_price,
+
+                'rating'        => $product->rating ?? 0,
+                'is_customizable' => (bool) $product->is_customizable,
+                'category'      => optional($category)->name,
+                'sub_category'  => optional($subcategory)->name,
+                'isWishlisted'  => $is_favorite,
+
+                'material' => [
+                    'material_id'    => optional($material)->id,
+                    'material_name'  => optional($material)->materail_name, // Accessor spelling
+                    'material_price' => optional($material)->one_meter_price,
+                    'material_image' => optional($material)->img_path ? "http://3.7.112.78/bespoke/public" . $material->img_path : null
+                ],
+
+                'addons' => $cart->cartAddons->map(function ($addon) {
+                    return [
+                        'addon_id'     => $addon->add_on_id,
+                        'addon_name'   => optional($addon->productAddon)->name,
+                        'addon_amount' => optional($addon->productAddon)->amount
+                    ];
+                })->filter()
+            ];
+        })->filter()->values();
+
+        return response()->json([
+            'status'  => 'true',
+            'message' => 'Cart updated successfully',
+            'data'    => $formattedCart,
+        ], 200);
+
+    } catch (\Exception $e) {
+        DB::rollBack();
+        return response()->json([
+            'status'  => 'false',
+            'message' => 'Failed to update cart',
+            'error'   => $e->getMessage(),
+        ], 500);
     }
-    public function editCart(Request $request)
+}
+
+
+   public function deleteCart(Request $request)
     {
-        // Validate the request inputs
+        // 1. Validate
         $validator = Validator::make($request->all(), [
             'user_id' => 'required|integer|exists:user_login,id',
             'cart_id' => 'required|integer|exists:user_cart_items,id',
-            'qty' => 'required|integer|min:1',
-            'size' => 'nullable|string|max:5',
-            'addon_id' => 'nullable|integer|exists:product_addon,id',
         ]);
 
         if ($validator->fails()) {
             return response()->json([
-                'status' => 'false',
+                'status'  => 'false',
                 'message' => $validator->errors()->first(),
             ], 422);
         }
 
         try {
-            // Find the cart item that needs to be edited
+            // 2. Find the Cart Item
             $cartItem = UserCart::where('id', $request->cart_id)
                 ->where('user_id', $request->user_id)
                 ->first();
 
-            // If the cart item does not exist, return an error
             if (!$cartItem) {
                 return response()->json([
-                    'status' => 'false',
-                    'message' => 'Cart item not found',
+                    'status'  => 'false', 
+                    'message' => 'Cart item not found'
                 ], 404);
             }
 
-            // Get the product_id from the existing cart item
-            $productId = $cartItem->product_id;
-
-            // If size is being updated, ensure the size exists for the product
-            if ($request->filled('size')) {
-                // Validate if the size exists for the current product
-                $sizeExists = \DB::table('product_size_details')
-                    ->where('product_id', $productId)
-                    ->where('size', $request->size)
-                    ->exists();
-
-                if (!$sizeExists) {
-                    return response()->json([
-                        'status' => 'false',
-                        'message' => 'Invalid size for the selected product',
-                    ], 400);
-                }
-
-                // Update the size if it exists
-                $cartItem->size = $request->size;
-            }
-
-            // Update the cart item quantity
-            $cartItem->cart_qty = $request->qty;
-
-            // Save the updated cart item
+            // 3. Soft Delete (Set Action to '1')
+            $cartItem->action = '1';
             $cartItem->save();
 
-            // Update the addon if provided
-            if ($request->filled('addon_id')) {
-                // Remove the old addon if it exists
-                CartAddon::where('cart_id', $cartItem->id)->delete();
-
-                // Add the new addon to the cart
-                CartAddon::create([
-                    'cart_id' => $cartItem->id,
-                    'add_on_id' => $request->addon_id,
-                ]);
-            }
-
-            // Return the updated cart item details
+            // 4. Return Success
             return response()->json([
-                'status' => 'true',
-                'message' => 'Cart updated successfully',
-                'data' => $cartItem,
+                'status'  => 'true',
+                'message' => 'Cart item removed successfully',
             ], 200);
+
         } catch (\Exception $e) {
-            // Handle any errors during the process
             return response()->json([
-                'status' => 'false',
-                'message' => 'Failed to update the cart',
-                'error' => $e->getMessage(),
+                'status'  => 'false',
+                'message' => 'Failed to remove cart item',
+                'error'   => $e->getMessage(),
             ], 500);
         }
     }
-    public function deleteCart(Request $request)
-    {
-        // Validate the request inputs
-        $validator = Validator::make($request->all(), [
-            'user_id' => 'required|integer|exists:user_login,id',
-            'product_id' => 'required|integer|exists:products,id',
-        ]);
-        $user_id = $request->user_id;
-        // Return validation errors if validation fails
-        if ($validator->fails()) {
-            return response()->json([
-                'status' => 'false',
-                'message' => $validator->errors()->first(),
-            ]);
-        }
-
-        try {
-            // Find the cart items to delete based on user_id and product_id
-            $cartItems = UserCart::where('user_id', $request->user_id)
-                ->where('product_id', $request->product_id)
-                ->where('size', $request->size)
-                ->get();
-
-            // If no cart items are found, return an error message
-            if ($cartItems->isEmpty()) {
-                return response()->json([
-                    'status' => 'false',
-                    'message' => 'Cart item(s) not found.',
-                ]);
-            }
-
-            // Delete all matching cart items
-            foreach ($cartItems as $cartItem) {
-                $cartItem->delete();
-
-                // Also delete associated addon from CartAddon table
-                CartAddon::where('cart_id', $cartItem->id)->delete();
-            }
-            $remainingCartItems = UserCart::where('user_id', $user_id)->get();
-            $formattedCart = $remainingCartItems->map(function ($cart) use ($user_id) {
-                $product = $cart->product;
-                $material = $cart->material;
-
-                $vendor_id = $product->vendor_id;
-                $vendor_details = VendorLogin::where('id', $vendor_id)->first();
-
-                // ✅ Fetch Category & Subcategory using product's category ID
-                $category = Category::where('id', optional($product)->category)->first();
-                $subcategory = Subcategory::where('id', optional($product)->subcategory)->first();
-
-                // ✅ Check if product is in user's favorites
-                $is_favorite = UserFavourites::where('product_id', optional($product)->id)
-                    ->where('user_id', $user_id)
-                    ->exists(); // This returns true or false
-
-                return [
-                    'cart_id' => $cart->id,
-                    'product_id' => optional($product)->id,
-                    'product_name' => optional($product)->product_name,
-                    'vendor_name' => $vendor_details->username,
-                    'vendor_id' => "" . $vendor_details->id,
-                    'vendor_image' => "http://3.7.112.78/bespoke/public/" . $vendor_details->img_path,
-
-
-                    'image' => "http://3.7.112.78/bespoke/public" . optional($product)->main_image,
-                    'all_images' => optional($product)->images->map(function ($image) {
-                        return "http://3.7.112.78/bespoke/public" . $image->image_url;
-                    }),
-                    'cart_qty' => $cart->cart_qty,
-                    'size' => $cart->size,
-                    'rating' => optional($product)->rating ?? 0,
-                    'actual_price' => optional($product)->actual_price,
-                    'offer_price' => optional($product)->offer_price,
-                    'is_customizable' => optional($product)->is_customizable ? true : false,
-
-                    'category' => optional($category)->name,
-                    'sub_category' => optional($subcategory)->name,
-                    'isWishlisted' => $is_favorite, // ✅ Added this to show if the product is in favorites
-                    'material' => [
-                        'material_id' => optional($material)->id,
-                        'material_name' => optional($material)->material_name,
-                        'material_price' => optional($material)->price,
-                        'material_image' => "http://3.7.112.78/bespoke/public" . optional($material)->img_path
-                    ],
-                    'addons' => $cart->cartAddons->map(function ($addon) {
-                        return [
-                            'addon_id' => $addon->add_on_id,
-                            'addon_name' => optional($addon->productAddon)->name,
-                            'addon_amount' => optional($addon->productAddon)->amount
-                        ];
-                    })->filter()
-                ];
-            });
-
-            // Return success response
-            return response()->json([
-                'status' => 'true',
-                'message' => 'Product(s) removed from cart successfully.',
-                'data' => $formattedCart
-
-            ], 200);
-        } catch (\Exception $e) {
-            // Handle any errors during the process
-            return response()->json([
-                'status' => 'false',
-                'message' => 'Failed to remove product from cart',
-                'error' => $e->getMessage(),
-            ]);
-        }
-    }
-    public function viewCart(Request $request) {}
+    
     public function getUserFavorites($user_id)
     {
         // Get all product IDs from UserFavourites for the given user
@@ -692,6 +746,7 @@ class UserProductController extends Controller
             'data' => $formattedProducts
         ], 200);
     }
+
     // public function getUserCart($user_id)
     // {
     //     // Fetch all cart items for the user with only active addons
@@ -738,97 +793,103 @@ class UserProductController extends Controller
     // }
 
 
-    public function getUserCart($user_id)
+public function getUserCart($user_id)
     {
-        // Fetch all cart items for the user with only active addons
+        // 1. Fetch Cart Items with Nested Relations via Price ID
         $cartItems = UserCart::where('user_id', $user_id)
+            ->where('action', '!=', '1') // Exclude deleted items
             ->with([
-                'material:id,material_name,price,img_path', // Get material details
-                'product' => function ($query) {
-                    $query->select('id', 'product_name', 'main_image', 'rating', 'actual_price', 'offer_price', 'is_customizable', 'category', 'subcategory', 'vendor_id')
-                        ->with([
-                            'images:id,product_id,image_url', // ✅ Fetch all product images
-                            'vendor:id,username,img_path'
-                        ]);
-                },
-                'cartAddons.productAddon:id,name,amount,action' // Get active add-on details
+                'priceRelation.product.images', 
+                'priceRelation.material.masterMaterial', // ✅ Fetch MasterMaterial for name
+                'cartAddons.productAddon'
             ])
-            ->select('id', 'product_id', 'material_id', 'cart_qty', 'size')
             ->get();
-
 
         if ($cartItems->isEmpty()) {
             return response()->json([
-                'status' => "false",
+                'status'  => "false",
                 'message' => 'Cart is empty'
             ], 200);
         }
 
-        // Format the cart data
+        // 2. Format the Data
         $formattedCart = $cartItems->map(function ($cart) use ($user_id) {
-            $product = $cart->product;
-            $material = $cart->material;
-            // $vendor = optional($product)->vendor;
+            
+            // ✅ Traverse Relationships
+            $priceData = $cart->priceRelation;
+            
+            // Safety check: If the price variant was deleted by admin, skip this item
+            if (!$priceData) return null;
 
+            $product  = $priceData->product;
+            $material = $priceData->material;
 
+            // Fetch Helper Data
+            $vendor_details = VendorLogin::find($product->vendor_id);
+            $category       = Category::find($product->category);
+            $subcategory    = Subcategory::find($product->subcategory);
 
-            $vendor_id = $product->vendor_id;
-            // ✅ Fetch Category & Subcategory using product's category ID
-            $category = Category::where('id', optional($product)->category)->first();
-            $subcategory = Subcategory::where('id', optional($product)->subcategory)->first();
-
-            // ✅ Check if product is in user's favorites
-            $is_favorite = UserFavourites::where('product_id', optional($product)->id)
+            // Check Wishlist Status
+            $is_favorite = UserFavourites::where('product_id', $product->id)
                 ->where('user_id', $user_id)
-                ->exists(); // This returns true or false
-
-            $vendor_details = VendorLogin::where('id', $vendor_id)->first();
-
+                ->exists();
 
             return [
-                'cart_id' => $cart->id,
-                'product_id' => optional($product)->id,
-                'product_name' => optional($product)->product_name,
-                'vendor_name' => $vendor_details->username,
-                'vendor_id' => "" . $vendor_details->id,
-                'vendor_image' => "http://3.7.112.78/bespoke/public/" . $vendor_details->img_path,
+                'cart_id'       => $cart->id,
+                'price_id'      => $cart->price_id, // ✅ Include Price ID for Edit/Delete
+                
+                'product_id'    => $product->id,
+                'product_name'  => $product->product_name,
+                'image'         => "http://3.7.112.78/bespoke/public" . $product->main_image,
+                
+                'vendor_name'   => optional($vendor_details)->username,
+                'vendor_id'     => (string) optional($vendor_details)->id,
+                'vendor_image'  => optional($vendor_details)->img_path ? "http://3.7.112.78/bespoke/public/" . $vendor_details->img_path : null,
 
-
-
-                'image' => "http://3.7.112.78/bespoke/public" . optional($product)->main_image,
-                'all_images' => optional($product)->images->map(function ($image) {
+                'all_images'    => $product->images->map(function ($image) {
                     return "http://3.7.112.78/bespoke/public" . $image->image_url;
                 }),
-                'cart_qty' => $cart->cart_qty,
-                'size' => $cart->size,
-                'rating' => optional($product)->rating ?? 0,
-                'actual_price' => optional($product)->actual_price,
-                'offer_price' => optional($product)->offer_price,
-                'is_customizable' => optional($product)->is_customizable ? true : false,
 
-                'category' => optional($category)->name,
-                'sub_category' => optional($subcategory)->name,
-                'isWishlisted' => $is_favorite, // ✅ Added this to show if the product is in favorites
+                'cart_qty'      => $cart->cart_qty,
+                'size'          => $priceData->size, // ✅ Size comes from Price Table
+                
+                'rating'        => $product->rating ?? 0,
+                'actual_price'  => $priceData->actual_price,   // ✅ Price comes from Price Table
+                'offer_price'   => $priceData->discount_price, // ✅ Offer comes from Price Table
+                
+                // ✅ ADDED: Stock Status Check
+                'is_out_of_stock' => ($priceData->is_out_stock == '1' || $priceData->qty <= 0) ? true : false,
+
+                'is_customizable' => (bool) $product->is_customizable,
+                
+                'category'      => optional($category)->name,
+                'sub_category'  => optional($subcategory)->name,
+                'isWishlisted'  => $is_favorite,
+
                 'material' => [
-                    'material_id' => optional($material)->id,
-                    'material_name' => optional($material)->material_name,
-                    'material_price' => optional($material)->price,
-                    'material_image' => "http://3.7.112.78/bespoke/public" . optional($material)->img_path
+                    'material_id'    => optional($material)->id,
+                    // Using 'materail_name' accessor from your ProductMaterial model
+                    'material_name'  => optional($material)->materail_name, 
+                    'material_price' => optional($material)->one_meter_price,
+                    'material_image' => optional($material)->img_path ? "http://3.7.112.78/bespoke/public" . $material->img_path : null
                 ],
+
                 'addons' => $cart->cartAddons->map(function ($addon) {
                     return [
-                        'addon_id' => $addon->add_on_id,
-                        'addon_name' => optional($addon->productAddon)->name,
+                        'addon_id'     => $addon->add_on_id,
+                        'addon_name'   => optional($addon->productAddon)->name,
                         'addon_amount' => optional($addon->productAddon)->amount
                     ];
                 })->filter()
             ];
-        });
+        })->filter()->values(); // Remove nulls and reset keys
 
         return response()->json([
-            'status' => "true",
+            'status'  => "true",
             'message' => 'Cart details retrieved',
-            'data' => $formattedCart
+            'data'    => $formattedCart
         ], 200);
     }
+
+    
 }

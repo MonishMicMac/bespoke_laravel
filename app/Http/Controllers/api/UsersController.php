@@ -407,4 +407,112 @@ class UsersController extends Controller
                 ->subject('Password Reset OTP');
         });
     }
+
+
+    public function showProduct(Request $request)
+{
+
+    $perPage = $request->input('per_page', 15);
+
+    $products = Product::query()
+        ->where('action', '0')
+        ->select([ 
+            'id',
+            'vendor_id',
+            'product_name',
+            'rating',
+            'is_customizable'
+        ])
+        ->with([
+            'images:id,product_id,image_url', 
+            'vendor:id,shop_name' 
+        ])
+        ->withMin('prices', 'actual_price') 
+        ->withMin('prices', 'discount_price') 
+        ->orderBy('id', 'desc')
+        ->paginate($perPage)
+        // ⭐ ADD THIS LINE
+        ->appends($request->query())
+        // ⭐ ---
+        ->through(function ($product) {
+            return [
+                'id' => $product->id,
+                'product_name' => $product->product_name,
+                'vendor_name' => $product->vendor ? $product->vendor->shop_name : null,
+                'rating' => $product->rating,
+                'is_customizable' => $product->is_customizable,
+                'actual_price' => $product->prices_min_actual_price,
+                'discount_price' => $product->prices_min_discount_price,
+                'images' => $product->images
+            ];
+        });
+
+    return response()->json([
+        'status' => true,
+        'data'   => $products
+    ]);
+}
+    public function userList(Request $request) {
+        $query = UserLogin::query();
+
+        // Optional: filter by action (active/inactive)
+        if ($request->has('action')) {
+            $query->where('action', $request->action);
+        }
+
+        // Optional: filter by from_date & to_date
+        if ($request->from_date && $request->to_date) {
+
+            $from = date('Y-m-d 00:00:00', strtotime($request->from_date));
+            $to   = date('Y-m-d 23:59:59', strtotime($request->to_date));
+
+            $query->whereBetween('created_at', [$from, $to]);
+        }
+
+        // Only from_date
+        if ($request->from_date && !$request->to_date) {
+            $from = date('Y-m-d 00:00:00', strtotime($request->from_date));
+            $query->where('created_at', '>=', $from);
+        }
+
+        // Only to_date
+        if (!$request->from_date && $request->to_date) {
+            $to   = date('Y-m-d 23:59:59', strtotime($request->to_date));
+            $query->where('created_at', '<=', $to);
+        }
+        // Filter: is_banned
+        if ($request->filled('is_banned')) {   // 0 or 1
+            $query->where('is_banned', $request->is_banned);
+        }
+
+        $users = $query->orderBy('id', 'desc')->paginate(10);
+
+        $users->getCollection()->transform(function ($user) {
+            return [
+                "id"         => $user->id,
+                "username"   => $user->username,
+                "img_path"   => $user->img_path,
+                "mobile"     => $user->mobile,
+                "email"      => $user->email,
+                "address"    => $user->address,
+                "pincode"    => $user->pincode,
+                "fcm"        => $user->fcm,
+                "c_date"     => $user->c_date,
+                "action"     => $user->action,
+                'is_banned' => $user->is_banned,
+                'banned_remarks' => $user->banned_remarks,
+                "created_at" => $user->created_at,
+                "updated_at" => $user->updated_at
+            ];
+        });
+
+        return response()->json([
+            "status" => true,
+            "message" => "User List fetched successfully",
+            "data" => $users
+        ], 200);
+
+    }
+
+    
 }

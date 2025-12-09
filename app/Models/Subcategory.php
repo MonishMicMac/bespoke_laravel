@@ -15,4 +15,10 @@ class Subcategory extends Model
     {
         return $this->belongsTo(Category::class);
     }
+
+    public function measurements()
+    {
+        return $this->belongsToMany(Measurement::class);
+    }
+    
 }

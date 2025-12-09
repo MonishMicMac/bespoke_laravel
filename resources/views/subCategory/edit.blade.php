@@ -1,4 +1,5 @@
 @include('layout.header')
+
 <div class="container">
     <h1 style="margin-top: 10px; font-size: 24px;">Edit Sub Category</h1>
 
@@ -6,42 +7,33 @@
         <ul style="list-style: none; display: flex; gap: 8px; padding: 0; margin: 0;">
             <li style="display: inline;"><a href="#">Master</a></li>
             <li style="display: inline;">&gt;</li>
-            <li style="display: inline;"><a href="#">Sub Category</a></li>
+            <li style="display: inline;"><a href="{{ route('subcategories.index') }}">Sub Category</a></li>
         </ul>
     </nav>
 
     <div class="card">
         <div class="card-body">
-            <form action="{{ route('subcategories.update', $subcategory->id) }}" method="POST"
-                enctype="multipart/form-data">
+            <div id="alertContainer"></div>
+            <form id="editSubcategoryForm" enctype="multipart/form-data">
                 @csrf
-                @method('PUT')
-                {{-- @dd($subcategory); --}}
+                <input type="hidden" name="_method" value="PUT">
                 <div class="mb-3">
                     <label for="name" class="form-label">Subcategory Name</label>
-                    <input type="text" class="form-control" id="name" name="name"
-                        value="{{ old('name', $subcategory->name) }}" required>
-
-                    {{-- Display validation error for name field --}}
-                    @if ($errors->has('name'))
-                        <div class="text-danger">{{ $errors->first('name') }}</div>
-                    @endif
+                    <input type="text" class="form-control" id="name" name="name" value="{{ $subcategory->name }}" required>
+                    <div class="text-danger" id="nameError"></div>
                 </div>
 
                 <div class="mb-3">
                     <label for="category_type" class="form-label">Category Type</label>
                     <select class="form-control" id="category_type" name="category_type" required onchange="updateCategoryDropdown()">
-                        <option value="">Select Category</option>
+                        <option value="">Select Category Type</option>
                         @foreach ($categorytypeunique as $category)
-                            <option value="{{ $category->type }}" 
-                                {{ $category->type == old('category_type', $subcategory->category_type) ? 'selected' : '' }}>
+                            <option value="{{ $category->type }}" {{ $category->type == $subcategory->category_type ? 'selected' : '' }}>
                                 {{ $category->type == 1 ? 'Mens Wear' : ($category->type == 2 ? 'Women Wear' : ($category->type == 3 ? 'Kids Wear' : 'Unisex Wear')) }}
                             </option>
                         @endforeach
                     </select>
-                    @error('category_type')
-                        <div class="text-danger">{{ $message }}</div>
-                    @enderror
+                    <div class="text-danger" id="category_typeError"></div>
                 </div>
 
                 <div class="mb-3">
@@ -49,150 +41,160 @@
                     <select class="form-control" id="category_id" name="category_id" required>
                         <option value="">Select Category</option>
                     </select>
+                    <div class="text-danger" id="category_idError"></div>
                 </div>
 
-              
+                <div class="mb-3" id="measurements-section" style="display: none;">
+                    <label class="form-label">Select Measurements</label>
+                    <div id="measurements-checkboxes"></div>
+                </div>
 
                 <div class="mb-3">
-                    <label for="img_path" class="form-label">Sub Category Image <small>(1000x1000)</small></label>
+                    <label for="img_path" class="form-label">Image</label>
                     @if ($subcategory->img_path)
                         <div>
-                            <img src="{{ asset('storage/' . $subcategory->img_path) }}" alt="Subcategory Image"
-                                width="100">
+                            <img src="{{ asset('storage/' . $subcategory->img_path) }}" alt="Subcategory Image" width="100">
                         </div>
                     @endif
-                    <input type="file" class="form-control" id="img_path" name="img_path" accept="image/*">
-
-
-                    <div id="imgError" class="text-danger mt-2"></div> <!-- Error container -->
-
-                    <!-- Image Preview -->
+                    <input type="file" class="form-control" id="img_path" name="img_path" accept="image/*" onchange="previewImage(event)">
+                    <div id="imgError" class="text-danger mt-2"></div>
                     <div id="imagePreviewContainer" class="mt-3" style="display:none;">
-                        <img id="imagePreview" src="" alt="Image Preview" class="img-thumbnail"
-                            style="max-width: 150px;">
-                        <button type="button" class="btn btn-danger btn-sm mt-2"
-                            onclick="removeImage()">Remove</button>
+                        <img id="imagePreview" src="" alt="Image Preview" class="img-thumbnail" style="max-width: 150px;">
+                        <button type="button" class="btn btn-danger mt-2" onclick="removeImage()">Remove</button>
                     </div>
-
-
                 </div>
-
-                <button type="submit" class="btn btn-primary">Update</button>
+                <button type="submit" class="btn btn-primary" id="submitBtn">Update</button>
             </form>
         </div>
     </div>
-
 </div>
+
 @include('layout.footer')
+
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 <script>
-   const categories = @json($categories); // Pass categories from Laravel to JavaScript
-    const oldCategoryId = @json(old('category_id', $subcategory->category_id)); // Get old/existing value
-    const oldCategoryType = @json(old('category_type', $subcategory->category_type)); // Retain category type
+    const categories = @json($categories);
+    const measurements = @json($measurements);
+    const selectedMeasurements = @json($subcategory->measurements->pluck('id'));
 
     document.addEventListener('DOMContentLoaded', function () {
-        const categoryTypeDropdown = document.getElementById('category_type');
-        const categoryIdDropdown = document.getElementById('category_id');
-
-        // Set category type if it exists in DB
-        if (oldCategoryType) {
-            categoryTypeDropdown.value = oldCategoryType;
-        }
-
         updateCategoryDropdown();
-
-        // Preserve selected category name
-        if (oldCategoryId) {
-            categoryIdDropdown.value = oldCategoryId;
-        }
     });
 
     function updateCategoryDropdown() {
         const categoryType = document.getElementById('category_type').value;
         const categoryIdDropdown = document.getElementById('category_id');
+        const measurementsSection = document.getElementById('measurements-section');
+        const measurementsCheckboxes = document.getElementById('measurements-checkboxes');
 
-        // Clear existing options
         categoryIdDropdown.innerHTML = '<option value="">Select Category</option>';
+        measurementsCheckboxes.innerHTML = '';
+        measurementsSection.style.display = 'none';
 
-        // Filter categories based on selected category type
-        const filteredCategories = categories.filter(category => category.type == categoryType);
+        if (categoryType) {
+            const filteredCategories = categories.filter(category => category.type == categoryType);
+            filteredCategories.forEach(category => {
+                const option = document.createElement('option');
+                option.value = category.id;
+                option.textContent = category.name;
+                option.selected = category.id == {{ $subcategory->category_id }};
+                categoryIdDropdown.appendChild(option);
+            });
 
-        // Populate category dropdown
-        filteredCategories.forEach(category => {
-            const option = document.createElement('option');
-            option.value = category.id;
-            option.textContent = category.name;
-
-            // Set selected category if it matches old/existing category ID
-            if (category.id == oldCategoryId) {
-                option.selected = true;
+            if (['1', '2', '3'].includes(categoryType)) {
+                measurementsSection.style.display = 'block';
+                const filteredMeasurements = measurements.filter(m => m.type == categoryType);
+                filteredMeasurements.forEach(m => {
+                    const div = document.createElement('div');
+                    const checked = selectedMeasurements.includes(m.id) ? 'checked' : '';
+                    div.innerHTML = `<input type="checkbox" name="measurement_ids[]" value="${m.id}" ${checked}> ${m.name}`;
+                    measurementsCheckboxes.appendChild(div);
+                });
             }
-
-            categoryIdDropdown.appendChild(option);
-        });
+        }
     }
-</script>
-<script>
-    document.getElementById("img_path").addEventListener("change", function(event) {
-        const file = event.target.files[0];
-        const errorContainer = document.getElementById("imgError");
-        const previewContainer = document.getElementById("imagePreviewContainer");
-        const previewImage = document.getElementById("imagePreview");
 
-        // Reset previous errors and preview
-        errorContainer.innerText = "";
-        previewContainer.style.display = "none";
+    $(document).ready(function() {
+        $('#editSubcategoryForm').on('submit', function(e) {
+            e.preventDefault();
+            const submitBtn = $('#submitBtn');
+            submitBtn.prop('disabled', true).text('Submitting...');
+            $('#alertContainer').empty();
+            $('#nameError, #category_typeError, #category_idError, #imgError').empty();
+
+            let formData = new FormData(this);
+
+            $.ajax({
+                url: "{{ route('subcategories.update', $subcategory) }}",
+                type: 'POST',
+                data: formData,
+                contentType: false,
+                processData: false,
+                success: function(response) {
+                    Swal.fire({
+                        title: 'Success!',
+                        text: response.message,
+                        icon: 'success',
+                        confirmButtonText: 'OK'
+                    }).then(() => {
+                        window.location.href = "{{ route('subcategories.index') }}";
+                    });
+                },
+                error: function(xhr) {
+                    let errors = xhr.responseJSON.errors;
+                    if (errors) {
+                        if (errors.name) $('#nameError').text(errors.name[0]);
+                        if (errors.category_type) $('#category_typeError').text(errors.category_type[0]);
+                        if (errors.category_id) $('#category_idError').text(errors.category_id[0]);
+                        if (errors.img_path) $('#imgError').text(errors.img_path[0]);
+                    }
+                    submitBtn.prop('disabled', false).text('Update');
+                }
+            });
+        });
+    });
+
+    function previewImage(event) {
+        const file = event.target.files[0];
+        const errorContainer = document.getElementById('imgError');
+        const previewContainer = document.getElementById('imagePreviewContainer');
+        const previewImage = document.getElementById('imagePreview');
+
+        errorContainer.innerText = '';
+        previewContainer.style.display = 'none';
 
         if (file) {
-            const validTypes = ["image/jpeg", "image/png", "image/jpg"];
-            const maxSize = 2 * 1024 * 1024; // 2MB
+            const validTypes = ['image/jpeg', 'image/png', 'image/jpg'];
+            const maxSize = 2 * 1024 * 1024;
 
-            // Validate file type
             if (!validTypes.includes(file.type)) {
-                errorContainer.innerText = "Invalid file type. Please upload a JPEG or PNG image.";
-                event.target.value = "";
+                errorContainer.innerText = 'Invalid file type. Please upload a JPEG or PNG image.';
+                event.target.value = '';
                 return;
             }
 
-            // Validate file size
             if (file.size > maxSize) {
-                errorContainer.innerText = "File size exceeds 2MB. Please upload a smaller image.";
-                event.target.value = "";
+                errorContainer.innerText = 'File size exceeds 2MB. Please upload a smaller image.';
+                event.target.value = '';
                 return;
             }
 
-            // Validate dimensions
             const reader = new FileReader();
             reader.onload = function(e) {
-                const img = new Image();
-                img.src = e.target.result;
-
-                img.onload = function() {
-                    if (img.width !== 1000 || img.height !== 1000) {
-                        errorContainer.innerText =
-                            "Invalid dimensions. Please upload an image with dimensions 1000x1000.";
-                        event.target.value = "";
-                        return;
-                    }
-
-                    // Display preview if valid
-                    previewImage.src = e.target.result;
-                    previewContainer.style.display = "block";
-                };
+                previewImage.src = e.target.result;
+                previewContainer.style.display = 'block';
             };
             reader.readAsDataURL(file);
         }
-    });
+    }
 
     function removeImage() {
-        const fileInput = document.getElementById("img_path");
-        const previewContainer = document.getElementById("imagePreviewContainer");
-        const previewImage = document.getElementById("imagePreview");
-        const errorContainer = document.getElementById("imgError");
+        const fileInput = document.getElementById('img_path');
+        const previewContainer = document.getElementById('imagePreviewContainer');
+        const previewImage = document.getElementById('imagePreview');
 
-        // Clear input, preview, and errors
-        fileInput.value = "";
-        previewImage.src = "";
-        previewContainer.style.display = "none";
-        errorContainer.innerText = "";
+        fileInput.value = '';
+        previewImage.src = '';
+        previewContainer.style.display = 'none';
     }
 </script>

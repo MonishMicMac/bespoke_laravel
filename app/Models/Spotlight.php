@@ -8,5 +8,17 @@ use Illuminate\Database\Eloquent\Model;
 class Spotlight extends Model
 {
     use HasFactory;
-    protected $table = 'spotlight';  // This is correct if the table is named 'promocode'
+
+    protected $table = 'spotlight'; // Ensure table name is correct
+
+    // ✅ Add this property to fix the error
+    protected $fillable = [
+        'shop_id',
+        'shop_name',
+        'price',
+        'title',
+        'background_image',
+        'brand_logo',
+        'action'
+    ];
 }
